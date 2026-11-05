@@ -108,7 +108,10 @@ class PredictionStore:
                data_source: str, readout_parameters: dict | None = None, coordinate_normalization: str = "l2",
                preprocessing_id: str = PREPROCESSING_ID, checkpoint_sha256: str | None = None,
                selection_manifest_digest: str | None = None, shard_size: int = 200, extra: dict | None = None,
-               overwrite: bool = False) -> "PredictionStore":
+               provenance: dict | None = None, overwrite: bool = False) -> "PredictionStore":
+        """``provenance`` for trained models: {"checkpoint_sha256", "config" (training config dict),
+        "code_sha256" (hash of the training code), optional "source"}; required by compare_report for
+        non-synthetic trained-model stores."""
         directory = Path(directory)
         if directory.exists() and any(directory.iterdir()) and not overwrite:
             raise FileExistsError(f"{directory} is not empty")
@@ -118,7 +121,8 @@ class PredictionStore:
                  "preprocessing_id": preprocessing_id, "checkpoint_sha256": checkpoint_sha256, "split": split,
                  "data_source": data_source, "selection_manifest_digest": selection_manifest_digest,
                  "conventions": CONVENTIONS, "shards": [], "n_events": 0, "status_counts": {}, "shard_size": shard_size,
-                 "extra": extra or {}, "created": time.strftime("%Y-%m-%dT%H:%M:%S")}
+                 "extra": extra or {}, "provenance": {**({"checkpoint_sha256": checkpoint_sha256} if checkpoint_sha256 else {}), **(provenance or {})},
+                 "created": time.strftime("%Y-%m-%dT%H:%M:%S")}
         store = cls(directory, index)
         store._buffer: list[PredictionRecord] = []
         store._write_index()
@@ -233,7 +237,7 @@ def replay(source: PredictionStore, out_dir: str | Path, readout: Callable[[np.n
                                  readout_id=readout_id, split=source.index["split"], data_source=source.index["data_source"],
                                  readout_parameters=readout_parameters, coordinate_normalization=coordinate_normalization,
                                  preprocessing_id=source.index["preprocessing_id"],
-                                 checkpoint_sha256=source.index["checkpoint_sha256"],
+                                 checkpoint_sha256=source.index["checkpoint_sha256"], provenance=source.index.get("provenance"),
                                  selection_manifest_digest=source.index["selection_manifest_digest"],
                                  shard_size=source.index["shard_size"], extra={"replayed_from": str(source.dir)},
                                  overwrite=overwrite)

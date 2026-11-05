@@ -21,6 +21,20 @@ from __future__ import annotations
 import numpy as np
 
 
+# Published thresholds, arXiv:2603.23356v2 Table 1 ("Clustering thresholds"), tuned by the authors on an
+# auxiliary optimisation dataset of simulated HITS (not our LC data). delta_agg is the Ward dendrogram cut;
+# t_beta / t_d apply to both the density readout (CML) and OC inference. Transcribed 2026-11-05 from the
+# arXiv HTML; scale is that of the authors' 16-d embeddings and is NOT transferable to this lab's
+# normalised 8-d embeddings without re-tuning on validation.
+PAPER_TABLE1 = {
+    "EM":    {"CML": {"delta_agg": 8.0,  "t_beta": 0.4, "t_d": 0.45}, "OC": {"delta_agg": 6.75, "t_beta": 0.1, "t_d": 0.25}},
+    "HAD":   {"CML": {"delta_agg": 10.0, "t_beta": 0.4, "t_d": 0.45}, "OC": {"delta_agg": 11.0, "t_beta": 0.1, "t_d": 0.35}},
+    "Mixed": {"CML": {"delta_agg": 9.5,  "t_beta": 0.4, "t_d": 0.45}, "OC": {"delta_agg": 7.5,  "t_beta": 0.1, "t_d": 0.3}},
+}
+PAPER_GRAPH_K = 24       # DynamicEdgeConv k, also used for the density estimate in the paper
+PAPER_TAU = 0.1          # contrastive temperature reused in Eq. 8
+
+
 def kth_neighbour_distance(z: np.ndarray, k: int) -> np.ndarray:
     n = z.shape[0]
     if n < 2:

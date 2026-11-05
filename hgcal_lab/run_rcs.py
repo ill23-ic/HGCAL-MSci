@@ -14,6 +14,7 @@ import numpy as np, torch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "hgcal_eval"))
 from hgcal_eval.metrics import adjusted_rand_index, evaluate_event  # noqa: E402
 from hgcal_lab.data.contract import read_jsonl_gz  # noqa: E402
+from hgcal_lab.data.manifest import sha256_file  # noqa: E402
 from hgcal_lab.eval.extras import recall_at_k  # noqa: E402
 from hgcal_lab.losses.object_condensation import oc_readout  # noqa: E402
 from hgcal_lab.readout.clue import clue  # noqa: E402
@@ -174,7 +175,14 @@ def main():
     ward_ro = lambda z, e, g: ward_readout(z, g)
     results_path = a.run_dir / "results.json"
 
-    def export(route, fn_pred, readout, params, *, model_id, objective_id, readout_id, embedding_of=None):
+    def code_sha256():
+        import hashlib
+        h = hashlib.sha256()
+        for f in sorted((Path(__file__).parent / "hgcal_lab").rglob("*.py")) + [Path(__file__)]:
+            h.update(f.read_bytes())
+        return h.hexdigest()
+
+    def export(route, fn_pred, readout, params, *, model_id, objective_id, readout_id, embedding_of=None, cfg=None, checkpoint=None):
         """shared mode only: write the full evaluated split (not 4 examples) as a prediction store."""
         if not shared:
             return None
@@ -183,6 +191,9 @@ def main():
         st = PredictionStore.create(a.run_dir / "predictions" / route, model_id=model_id, objective_id=objective_id, readout_id=readout_id,
                                     split=split, data_source=f"REAL LC data {a.data_dir} (max_nodes={a.max_nodes}, max_events={a.max_events})",
                                     readout_parameters={"params": params}, selection_manifest_digest=selection_digest_val,
+                                    provenance=None if cfg is None else {
+                                        "checkpoint_sha256": sha256_file(checkpoint), "checkpoint": str(checkpoint.relative_to(a.run_dir)),
+                                        "config": dict(cfg.__dict__), "code_sha256": code_sha256(), "torch": torch.__version__},
                                     overwrite=a.overwrite)
         for e in eval_set:
             z = fn_pred(e)
@@ -226,8 +237,9 @@ def main():
         t0 = time.perf_counter(); [z_of(e) for e in eval_es]; inf = (time.perf_counter() - t0) / max(len(eval_es), 1)
         res[f"{enc}_clue"] = tune(val_eval, test_eval, z_of, clue_grid, clue_ro, f"{enc}_clue")
         res[f"{enc}_ward"] = tune(val_eval, test_eval, z_of, ward_grid, ward_ro, f"{enc}_ward")
-        res[f"{enc}_clue"]["predictions"] = export(f"{enc}_clue", z_of, clue_ro, res[f"{enc}_clue"]["params"], model_id=enc, objective_id="supcon", readout_id="hard_clue")
-        res[f"{enc}_ward"]["predictions"] = export(f"{enc}_ward", z_of, ward_ro, res[f"{enc}_ward"]["params"], model_id=enc, objective_id="supcon", readout_id="ward")
+        ck = a.run_dir / enc / "best.pt"
+        res[f"{enc}_clue"]["predictions"] = export(f"{enc}_clue", z_of, clue_ro, res[f"{enc}_clue"]["params"], model_id=enc, objective_id="supcon", readout_id="hard_clue", cfg=cfg, checkpoint=ck)
+        res[f"{enc}_ward"]["predictions"] = export(f"{enc}_ward", z_of, ward_ro, res[f"{enc}_ward"]["params"], model_id=enc, objective_id="supcon", readout_id="ward", cfg=cfg, checkpoint=ck)
         res[enc] = {"train_seconds": tt, "n_params": meta["n_params"], "best_val_loss": meta["best"]["val_loss"], "sec_per_event_inference": inf,
                     "recall_at_10": float(np.mean([recall_at_k(z_of(e), e.labels, 10) for e in eval_es]))}
 
@@ -243,7 +255,8 @@ def main():
         res["dec_oc"] = tune(val_eval, test_eval, xb, oc_grid, lambda p, e, g: oc_readout(p[0], p[1], t_beta=g[0], t_d=g[1]), "dec_oc")
         res["dec_oc"].update(train_seconds=tt, n_params=meta["n_params"], best_val_loss=meta["best"]["val_loss"])
         res["dec_oc"]["predictions"] = export("dec_oc", xb, lambda p, e, g: oc_readout(p[0], p[1], t_beta=g[0], t_d=g[1]), res["dec_oc"]["params"],
-                                              model_id="dec", objective_id="oc", readout_id="oc_native", embedding_of=lambda p: np.asarray(p[0]))
+                                              model_id="dec", objective_id="oc", readout_id="oc_native", embedding_of=lambda p: np.asarray(p[0]),
+                                              cfg=cfg, checkpoint=a.run_dir / "dec_oc" / "best.pt")
 
     routes = a.routes.split(",")
     if "g0" in routes:

@@ -60,3 +60,14 @@ def test_permutation_consistency_and_distinct_from_clue():
     z2 = np.vstack([z, [[5.0, 5.0, 5.0]]])
     assert (clue(z2, dc=0.3, rhoc=2) == -1).any()
     assert (density_readout(z2, k=3, tau=0.1, t_beta=0.05, t_d=0.3, normalise=False) >= 0).all()
+
+
+def test_paper_table1_transcription_is_complete():
+    from hgcal_lab.readout.density import PAPER_TABLE1, PAPER_GRAPH_K, PAPER_TAU
+    assert set(PAPER_TABLE1) == {"EM", "HAD", "Mixed"} and PAPER_GRAPH_K == 24 and PAPER_TAU == 0.1
+    for model in PAPER_TABLE1.values():
+        assert set(model) == {"CML", "OC"}
+        for row in model.values():
+            assert set(row) == {"delta_agg", "t_beta", "t_d"} and all(v > 0 for v in row.values())
+    assert PAPER_TABLE1["EM"]["CML"] == {"delta_agg": 8.0, "t_beta": 0.4, "t_d": 0.45}
+    assert PAPER_TABLE1["HAD"]["OC"] == {"delta_agg": 11.0, "t_beta": 0.1, "t_d": 0.35}

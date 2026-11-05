@@ -17,11 +17,27 @@ comes from a SYNTHETIC fixture or a 2-event smoke on the two real chunks held in
 
 ## Tests (CPU, `/home/ubuntu/hgcal_venv`: torch 2.14.1+cpu, scipy 1.15.3, numpy 2.2.6)
 
+Reconciled count: `main` @ `0decd35` collects **27** tests in `hgcal_lab/tests`; this branch collects **51** = 27 + **24 new**
+(the first draft of this note said "48 = 28 + 20" and quoted per-file counts of 12 and 10 for the manifest and
+prediction tests; those were assert groups, not pytest items. Per file, pytest items on this branch:
+`test_clueeee_adapter.py` 4, `test_contract_synthetic_clue.py` 6, `test_density_readout.py` 6, `test_eval_extras.py` 2,
+`test_manifest.py` 6, `test_models_losses.py` 5, `test_object_condensation.py` 4, `test_predictions_compare.py` 6,
+`test_soft_clue_audit.py` 3, `test_train_smoke.py` 5, `test_ward.py` 2, `test_zero_weight_bypass.py` 2.)
+
+Exact output (`python -m pytest tests -q -p no:cacheprovider`):
 ```
-cd hgcal_lab && python -m pytest -q tests      # 48 passed (28 pre-existing + 20 new)
-cd hgcal_eval && python -m pytest -q tests     # 8 passed
+hgcal_lab : 51 passed, 1 warning in 3.27s
+hgcal_eval:  8 passed in 0.06s
 ```
-New: `test_manifest.py` (12: stable keys across files, deterministic/label-blind selection, digest order, split verify + sha mismatch, manifest roundtrip, tamper detection, input mismatch), `test_predictions_compare.py` (10: roundtrip, sharding, identity preservation, aligned accept / different-selection reject, replay of two readouts, readout-failure recording, synthetic report, controls), `test_density_readout.py` (5), `test_clueeee_adapter.py` (4: missing source blocked, digest mismatch blocked, fixture load, npz import incl. the real `benedict_example_prediction.npz` when present), `test_zero_weight_bypass.py` (2: solve skipped, loss+gradient parity with the old path and plain SupCon to 1e-6, config generator changes only factor keys).
+(the one warning is the pre-existing torch `weights_only` deprecation notice in `test_train_smoke.py`.)
+
+New checks added after review: `compare_report` raises `ProvenanceError` for a non-synthetic trained-model store that
+lacks `provenance.{checkpoint_sha256, config, code_sha256}` (geometry-only `objective_id="none"` and `SYNTHETIC`
+stores are exempt; `allow_missing_provenance=True` stamps a MISSING PROVENANCE warning instead); all paired statistics
+and the main metric table use ONE common mask (status ok in every store, per metric additionally finite in every store),
+with `n_valid_all` / `n_common_valid` / failed-event list reported, and an all-failed store yields "0 common valid events"
+rather than numbers. `run_rcs.py --selection shared` now writes that provenance (best.pt sha256, `Config.__dict__`,
+sha256 over `hgcal_lab/**/*.py` + `run_rcs.py`, torch version) into every trained-route store.
 
 ## Commands
 
@@ -52,11 +68,41 @@ Smoke actually run here: `run_rcs.py` on the two real chunks (`n2`,`n3` chunk00;
 | `local/original/config.json`, `best.pt`, `splits.json` of `trial_20261029T224940_726644Z` | C-P1 replay on the frozen validation selection; C-K1 config generation | blocked_missing_source |
 | full validation predictions of the original run (not 4 `example_*.npz`) | CLUEEEE row in the comparison report | blocked (only 4 illustrative events exist) |
 | CMSSW release/commit, TICL config, LC/trackster exports with constituent associations + multiplicities, fraction-aware truth | any claim about TICL v5 | blocked_missing_release / data |
-| author hit-level data + Table 1 thresholds | native CML reproduction | blocked_missing_data (LC adaptation only) |
+| author hit-level data (standalone Geant4 hits) | native CML reproduction | blocked_missing_data (LC adaptation only). Table 1 thresholds are NOT a blocker: transcribed from arXiv:2603.23356v2 into `readout/density.py:PAPER_TABLE1` (EM CML δ_agg 8, t_β 0.4, t_d 0.45; HAD CML 10/0.4/0.45; Mixed CML 9.5/0.4/0.45; OC 6.75/0.1/0.25, 11/0.1/0.35, 7.5/0.1/0.3), tuned by the authors on an auxiliary hit dataset and on their 16-d embedding scale, so they are recorded, not reused |
 | `hgcal_rcs_listing.tsv` | staleness check of the RCS tree vs repo HEAD | not provided |
 
 ## Known limits / honest notes
 - `shared` mode in `run_rcs.py` is smoke-tested on CPU with 2 validation events only; no GPU/full-event run exists.
 - Readout grids and the demo's fixed readout parameters are tuned on validation (as before); the test split stays untouched (`--no-test`).
-- The density readout is implemented from the arXiv v2 text; no author code or thresholds were available to check numerics against.
+- The density readout is implemented from the arXiv v2 text and Table 1; no author code was available to check numerics against, and the published thresholds are not transferable to the lab's normalised 8-d embeddings without re-tuning on validation.
 - Energy metrics remain dominant-label proxies (declared in every report).
+
+## Next: Delivery 2 preparation (commands for Isaac; nothing submitted by Devin)
+
+Matched-input real-LC pilot, DynamicEdgeConv vs the existing `LocalAttentionEncoder`, same frozen validation
+selection, common readouts (hard CLUE + Ward on the same embeddings), test split untouched (`--no-test`):
+```
+cd ~/HGCAL/HGCAL-MSci   # after updating the checkout to this branch
+# 1) build the frozen selection with the first run; g0 is the geometry control
+qsub -N lab_pilot_dec -l walltime=04:00:00 -v HGCAL_LAB_ROUTES=g0,HGCAL_LAB_EPOCHS=30,HGCAL_LAB_MAXNODES=256,HGCAL_LAB_EXTRA="--no-test --selection shared --routes g0,dec" hgcal_lab/submit_lab.pbs
+# 2) attention on the SAME selection (fails loudly if the selection does not match)
+qsub -N lab_pilot_att -l walltime=04:00:00 -v HGCAL_LAB_ROUTES=attention,HGCAL_LAB_EPOCHS=30,HGCAL_LAB_MAXNODES=256,HGCAL_LAB_EXTRA="--no-test --selection shared --selection-manifest local/runs/lab_pilot_dec/selection_val.jsonl" hgcal_lab/submit_lab.pbs
+# 3) one report over both runs' stores (provenance is required and present)
+python -c "from hgcal_lab.eval.predictions import PredictionStore as P; from hgcal_lab.eval.compare import compare_report as R; \
+  S={k:P.open(f'local/runs/lab_pilot_dec/predictions/{k}') for k in ['g0_clue','dec_clue','dec_ward']}; \
+  S.update({k:P.open(f'local/runs/lab_pilot_att/predictions/{k}') for k in ['attention_clue','attention_ward']}); \
+  R(S,'local/runs/pilot_report',title='Pilot: dec vs attention, common readouts, frozen val selection (256 nodes)',data_source='REAL LC val split (closeby_layer_clusters), max_nodes 256',reference='g0_clue')"
+```
+Check `submit_lab.pbs` passes `HGCAL_LAB_EXTRA` through unchanged and that `HGCAL_LAB_ROUTES` does not override the
+`--routes` inside EXTRA (if it does, pass routes only via the variable and drop `--routes` from EXTRA). Walltime is a guess:
+the historical 256-node CLUEEEE run took ~32 min on an L40S for 15 epochs; no lab GPU timing exists yet.
+
+Controlled CLUEEEE configurations (config files only; Benedict's modules untouched):
+```
+python hgcal_lab/experiments/make_configs.py --original local/original/config.json --out local/experiments/controlled
+# C-K1 is the missing single-factor cell: khosla + lambda_clue 1.0; the existing config_khosla.json equals C-K0
+qsub -N hgcal_CK1 -v HGCAL_MODE=trial,HGCAL_EPOCHS=15,HGCAL_CONFIG=local/experiments/controlled/config_C-K1.json,HGCAL_RUN_DIR=local/runs/C-K1 submit.pbs
+```
+Original-code validation (adapter against the real `ticl_gnn.py`/`ticl_soft_clue.py`, C-P1 replay, zero-weight parity)
+stays **blocked** until it can run against Isaac's local copies; `python -m hgcal_lab.baselines.registry --code-dir local/original`
+flips C0 to `available` only when the digests match.

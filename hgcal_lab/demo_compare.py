@@ -60,11 +60,13 @@ def main():
     model = build_encoder(cfg)
     model.load_state_dict(torch.load(a.out / "dec" / "best.pt", map_location="cpu", weights_only=True)); model.eval()
 
+    from hgcal_lab.data.manifest import sha256_file
+    prov = {"checkpoint_sha256": sha256_file(a.out / "dec" / "best.pt"), "config": dict(cfg.__dict__), "code_sha256": "demo:not-hashed", "source": "hgcal_lab (this checkout)"}
     common = dict(split="val", data_source=DATA_SOURCE, selection_manifest_digest=sel.digest())
     stores = {}
     # (1) learned embeddings + hard CLUE, saved with embeddings so other readouts can be replayed
     st = PredictionStore.create(a.out / "predictions" / "dec_clue", model_id="dec", objective_id="supcon", readout_id="hard_clue",
-                                readout_parameters={"dc": 0.3, "rhoc": 2}, **common)
+                                readout_parameters={"dc": 0.3, "rhoc": 2}, provenance=prov, **common)
     for e in val_eval:
         z = embed(model, e, "cpu")
         st.add(record_from_event(e, "val", labels=clue(z, e.clue_weights(), dc=0.3, rhoc=2), embedding=z, readout_parameters={"dc": 0.3, "rhoc": 2}))
