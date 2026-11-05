@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np, torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "hgcal_eval"))
-from hgcal_eval.metrics import evaluate_event  # noqa: E402
+from hgcal_eval.metrics import adjusted_rand_index, evaluate_event  # noqa: E402
 from hgcal_lab.data.contract import read_jsonl_gz  # noqa: E402
 from hgcal_lab.eval.extras import recall_at_k  # noqa: E402
 from hgcal_lab.losses.object_condensation import oc_readout  # noqa: E402
@@ -77,7 +77,7 @@ def main():
     ward_grid = (0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 3.0, 5.0, 8.0)
 
     def tune(es_val, es_test, fn_pred, grid, readout, tag):
-        best = max(grid, key=lambda g: float(np.nanmean([evaluate_event(e.labels, readout(fn_pred(e), e, g), e.energy)["ari"] for e in es_val])))
+        best = max(grid, key=lambda g: float(np.nanmean([adjusted_rand_index(e.labels, readout(fn_pred(e), e, g)) for e in es_val])))
         t0 = time.perf_counter(); rows = [evaluate_event(e.labels, readout(fn_pred(e), e, best), e.energy) for e in es_test]
         out = summarise(rows); out.update(params=best, sec_per_event_readout=(time.perf_counter() - t0) / len(es_test))
         print(tag, json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in out.items()}), flush=True); return out
@@ -104,7 +104,7 @@ def main():
     def run_encoder(enc):
         cfg = Config(encoder=enc, objective="supcon", epochs=a.epochs, k=16, embedding_dim=8, max_nodes=a.max_nodes or 10**9, device=a.device, seed=a.seed)
         t0 = time.perf_counter(); meta = fit(cfg, train, val, a.run_dir / enc); tt = time.perf_counter() - t0
-        model = build_encoder(cfg); model.load_state_dict(torch.load(a.run_dir / enc / "best.pt", map_location=a.device)); model.to(a.device).eval()
+        model = build_encoder(cfg); model.load_state_dict(torch.load(a.run_dir / enc / "best.pt", map_location=a.device, weights_only=True)); model.to(a.device).eval()
         cache = {}
         def z_of(e, m=model, c=cache):
             if id(e) not in c: c[id(e)] = embed(m, e, a.device)
@@ -118,7 +118,7 @@ def main():
     def run_oc():
         cfg = Config(encoder="dec", objective="oc", epochs=a.epochs, k=16, embedding_dim=8, max_nodes=a.max_nodes or 10**9, device=a.device, seed=a.seed)
         t0 = time.perf_counter(); meta = fit(cfg, train, val, a.run_dir / "dec_oc"); tt = time.perf_counter() - t0
-        model = build_encoder(cfg); model.load_state_dict(torch.load(a.run_dir / "dec_oc" / "best.pt", map_location=a.device)); model.to(a.device).eval()
+        model = build_encoder(cfg); model.load_state_dict(torch.load(a.run_dir / "dec_oc" / "best.pt", map_location=a.device, weights_only=True)); model.to(a.device).eval()
         cache = {}
         def xb(e, m=model, c=cache):
             if id(e) not in c: c[id(e)] = embed_oc(m, e, a.device)

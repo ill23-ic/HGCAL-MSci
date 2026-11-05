@@ -83,10 +83,10 @@ def objective(model, batch: dict, cfg: Config) -> tuple[torch.Tensor, dict]:
     if cfg.objective == "oc":
         x, beta = model(batch["features"], batch["graph_xyz"])
         out = oc_loss(x, beta, batch["labels"])
-        return out["loss"], {k: float(v) for k, v in out.items() if k != "loss"}
+        return out["loss"], {k: float(v.detach()) for k, v in out.items() if k != "loss"}
     z = model(batch["features"], batch["graph_xyz"])
     con = supcon_loss(z, batch["labels"], cfg.temperature)
-    parts = {"contrastive": float(con)}
+    parts = {"contrastive": float(con.detach())}
     total = con
     if cfg.objective == "supcon_softclue":
         res = soft_clue(z.double(), batch["weights"].double(), dc=cfg.clue_dc, rhoc=cfg.clue_rhoc)
@@ -98,7 +98,7 @@ def objective(model, batch: dict, cfg: Config) -> tuple[torch.Tensor, dict]:
         pair = torch.stack([(-C[pos].log()).mean() if pos.any() else C.sum() * 0,
                             (-torch.log1p(-C[neg])).mean() if neg.any() else C.sum() * 0]).mean()
         total = con + cfg.lambda_clue * pair.float()
-        parts["clue_pair"] = float(pair)
+        parts["clue_pair"] = float(pair.detach())
     return total, parts
 
 
@@ -116,7 +116,7 @@ def fit(cfg: Config, train: list[Event], val: list[Event], run_dir: str | Path) 
         for step, i in enumerate(order, 1):
             batch = event_tensors(train[i].subsample(cfg.max_nodes, rng), cfg.device)
             loss, _ = objective(model, batch, cfg)
-            (loss / cfg.accumulation).backward(); losses.append(float(loss))
+            (loss / cfg.accumulation).backward(); losses.append(float(loss.detach()))
             if step % cfg.accumulation == 0 or step == len(order):
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step(); opt.zero_grad()
         sched.step()

@@ -8,6 +8,7 @@ CLUEEEE/
 *.jsonl.gz
 __pycache__/
 *.py[cod]
+.pytest_cache/
 .venv/
 .DS_Store
 *.o[0-9]*

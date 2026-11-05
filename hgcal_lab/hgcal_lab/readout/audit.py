@@ -22,9 +22,9 @@ def audit(fn, x: torch.Tensor, w: torch.Tensor, *, dc: float, rhoc: float, fd_ep
     R, C = res.root_prob, res.coassignment
     report = {
         "n": int(x.shape[0]), "seconds": elapsed,
-        "rows_sum_to_one": float((R.sum(1) - 1).abs().max()),
+        "rows_sum_to_one": float((R.sum(1) - 1).abs().max().detach()),
         "coassignment_in_unit_interval": bool(((C >= -1e-9) & (C <= 1 + 1e-9)).all()),
-        "coassignment_symmetric": float((C - C.T).abs().max()),
+        "coassignment_symmetric": float((C - C.T).abs().max().detach()),
         "noise_in_unit_interval": bool(((res.noise >= -1e-9) & (res.noise <= 1 + 1e-9)).all()),
     }
     loss = C.triu(1).sum()
