@@ -2,7 +2,7 @@
 
 Status labels used in all seven documents: **confirmed** = read in source at the pinned commit; **interpretation** = our reading; **unknown** = needs Benedikt/Max. Author of these documents: Devin (agent-generated), from Isaac's reset handover and the public repositories audited in [MAX_REPOSITORY_AUDIT.md](MAX_REPOSITORY_AUDIT.md). Nothing here is a result.
 
-Companion documents: [data provenance](HGCAL_DATA_PROVENANCE.md) · [validation spec](HGCAL_VALIDATION_SPEC.md) · [baseline plan](HGCAL_BASELINE_REPRODUCTION_PLAN.md) · [4-week plan](HGCAL_4_WEEK_RESEARCH_PLAN.md) · [student walkthrough](HGCAL_CODE_WALKTHROUGH_FOR_STUDENT.md) · [supervisor questions](SUPERVISOR_QUESTIONS.md).
+Companion documents: [data provenance](HGCAL_DATA_PROVENANCE.md) · [validation spec](HGCAL_VALIDATION_SPEC.md) · [baseline plan](HGCAL_BASELINE_REPRODUCTION_PLAN.md) · [4-week plan](HGCAL_4_WEEK_RESEARCH_PLAN.md) · [student walkthrough](HGCAL_CODE_WALKTHROUGH_FOR_STUDENT.md) · [supervisor questions](SUPERVISOR_QUESTIONS.md) · [decision brief](SUPERVISOR_DECISION_BRIEF.md) · [Max comparison definitions](MAX_COMPARISON_DEFINITIONS_AUDIT.md) · [truth association review](TRUTH_ASSOCIATION_REVIEW.md).
 
 ## 1. Objective (revised)
 
@@ -20,7 +20,7 @@ Confirmed source of this framing: `mmarriot/CaloEmbed` `docs/learned-coords-for-
 | A transformer for this task is still to be built | Built: `geo_transformer` (6 layers, d=128, 8 heads, geometry-bias attention, 3-D output, margin loss). Checkpoints exist on `/vols/cms/mm1221` (not in repo) | `training/src/models/geo_transformer.py`, `results/training/*/summary.json` |
 | SupCon + L2-normalised 8-D embeddings + hard CLUE is a sensible readout chain | L2-normalised embeddings have no absolute Euclidean scale; CLUE needs one. Max's design rejects SupCon as backbone for exactly this reason | doc §4 |
 | Our NumPy hard CLUE (`g0`) is a CLUE baseline | It is neither CLUEstering nor CLUE3D; must not be labelled a baseline | our `hgcal_lab/readout/clue.py` |
-| Truth labels are per-LC generator indices | In the realistic data, truth = sim-trackster-from-CaloParticle vertex lists with **1/multiplicity** sharing; CMS fractional (energy) association is not in either dataset | `preprocess.py` l.16, `margin.py` docstring |
+| Truth labels are per-LC generator indices | In the realistic data, truth = CaloParticle sim-tracksters (`simtrackstersCP`) with a per-LC **energy fraction** f stored as `vertices_multiplicity = 1/f`; Max's HDF5 keeps all fractions (`coo_fraction`) but his scorer uses only the argmax. Our JSONL has only `gen_idx`. *(Corrected 2026-11-05: an earlier version of this document said the fraction was equal 1/multiplicity sharing rather than an energy fraction. That was wrong; see [TRUTH_ASSOCIATION_REVIEW.md](TRUTH_ASSOCIATION_REVIEW.md).)* | CMSSW `SimCalorimetry/TICLSimProducers/plugins/SimTrackstersProducer.cc` l.230–235; CaloEmbed `tests/test_preprocessing.py` |
 | "CLUE3D baseline" would need CMSSW to be run | CaloEmbed reads **HLT** CLUE3D tracksters (`ticlDumper/hltTiclTrackstersCLUE3DHigh`) from the same dump; it is a reference, not a re-run | `run_clue3d_baseline.py` |
 | TICL v5 is the integration target; v6 is distant | Max's `feature/ticlv6-cluestering-wip` is 115 commits ahead of master, last commit 2026-10-28, and contains `HGCalCLUEsteringTrackstersProducer` | audit §G |
 

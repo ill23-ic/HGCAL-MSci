@@ -23,9 +23,9 @@ Paths (not accessible to us; Imperial HEP cluster): `/vols/cms/mm1221/cms/Data/d
 
 ## 2. Definitions
 - **Layer cluster (LC):** a CMSSW `reco::CaloCluster` made per HGCAL layer from rechits by CLUE (2-D); in the dump: position, energy, layer id, number of hits, time, seed DetId, type. In Max's HDF5 only x, y, z, energy (+ derived eta/phi) survive.
-- **Truth object:** a `simtrackstersCP` entry, i.e. the CaloParticle's sim-trackster: list of LC indices (`vertices_indexes`) with `vertices_multiplicity` (how many sim tracksters share that LC) and `vertices_energy`; `raw_energy`, `regressed_energy`, `pdgID`, `barycenter_*`.
-- **Association in the HDF5:** `argmax_cp_idx` (hard), `argmax_fraction = 1/multiplicity`. This is **not** the CMSSW LC↔CP energy-fraction association (which comes from the hit-level associators and is written to the `associations` tree). Shared LCs are therefore equal-split; a 90/10 shared LC and a 50/50 one look identical.
-- **Noise:** LCs not in any CP's vertex list are **dropped** at preprocessing (`n_noise_lc` recorded, quoted ~0.003%). Consequence: fake objects made of unassociated LCs cannot be measured from this HDF5; with PU this fraction would not be small.
+- **Truth object:** a `simtrackstersCP` entry (`ticlSimTracksters:fromCPs`), i.e. the CaloParticle's sim-trackster: LC indices (`vertices_indexes`), `vertices_energy` (= full LC energy, `cluster.energy()`), and `vertices_multiplicity = 1/f` with f = (LC energy attributed to this CaloParticle by the CaloParticle→LC association) / (LC energy) (CMSSW `SimTrackstersProducer::addTrackster`; `fractionCut` default 0); plus `raw_energy`, `regressed_energy`, `pdgID`, `barycenter_*`.
+- **Association in the HDF5:** `coo_{lc_idx,cp_idx,fraction}` keeps every (LC, CP, f); `argmax_cp_idx`/`argmax_fraction` are the dominant CP and its f. Σ_c f ≤ 1 per LC; the residual (energy from particles outside the CP list) goes to a separate `PU` sim trackster that is not in `simtrackstersCP`. These are the CMSSW LC-level energy fractions. CaloEmbed's `physics.py` uses only the argmax and the full LC energy. *(Corrected 2026-11-05: an earlier version of this document said the fraction was equal 1/multiplicity sharing rather than an energy fraction. That was wrong; see [TRUTH_ASSOCIATION_REVIEW.md](TRUTH_ASSOCIATION_REVIEW.md).)*
+- **Noise:** LCs with no CaloParticle energy at all are **dropped** at preprocessing (`n_noise_lc` recorded, quoted ~0.003%; tuning dirs are named `raw_noPU_*`, which suggests no pileup). Consequence: objects made purely of such LCs cannot form, so a noise/PU fake rate cannot be measured from this HDF5. Partial non-CP energy inside kept LCs (Σf < 1) is still visible in `coo_fraction` but unused by `physics.py`.
 - **Reco objects for scoring:** CLUE clusters with ≥3 LCs; outliers `-1` are ignored.
 
 ## 3. Our current sample (`closeby_layer_clusters/*.jsonl.gz`)
@@ -38,7 +38,7 @@ Per record: `run, luminosityBlock, event`, `layer_clusters/{x,y,z,E,gen_idx}`, `
 | finite features | x,y,z,E finite; |z| in HGCAL range (≈320–520 cm), eta sign consistent with z | same |
 | energy | E > 0 (LC), `cp_raw_energy` > 0 | E > 0 |
 | unique LC indices | compact index 0..n_lc−1 unique per event; `coo_lc_idx` < n_lc | implicit (arrays) |
-| association consistency | Σ over CPs of `coo_fraction` per LC ≤ 1 (=1 when fraction = 1/multiplicity); `argmax_cp_idx` ∈ [0,n_cp) | `gen_idx` ∈ {−1} ∪ [0, n_gen) |
+| association consistency | Σ over CPs of `coo_fraction` per LC ≤ 1 (< 1 when part of the LC energy comes from particles outside the CP list); `argmax_cp_idx` ∈ [0,n_cp) | `gen_idx` ∈ {−1} ∪ [0, n_gen) |
 | truth-label ranges | `cp_pdg_id` ∈ expected set (±11, ±211, ...) | `pdgId` likewise |
 | no split leakage | file-level split; test file list written and hashed before training (our `SplitManifest` does this) | same (our `split_files` + manifest) |
 | detector-region coverage | counts per (z sign, CEE/CHE by |z|<352 cm), per n_cp file | per sample dir |
