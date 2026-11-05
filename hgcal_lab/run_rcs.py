@@ -5,7 +5,7 @@ Readout thresholds tuned on validation only; test evaluated once per route. Writ
 Private data; nothing here uploads anything."""
 from __future__ import annotations
 
-import argparse, json, platform, sys, time
+import argparse, json, platform, sys, time, traceback
 from pathlib import Path
 
 import numpy as np, torch
@@ -29,10 +29,12 @@ def split_files(data_dir: Path, seed: int = 42) -> dict[str, list[Path]]:
         groups.setdefault(p.relative_to(data_dir).parts[0] if p.parent != data_dir else "flat", []).append(p)
     rng = np.random.default_rng(seed)
     out = {k: [] for k in ("train", "val", "test")}
-    for _, paths in sorted(groups.items()):
+    for name, paths in sorted(groups.items()):
         paths = [paths[i] for i in rng.permutation(len(paths))]
         nv, nt = max(1, round(0.12 * len(paths))), max(1, round(0.08 * len(paths)))
         if len(paths) < 3:  # smoke with few files: split by event instead
+            print(f"WARNING: sample '{name}' has {len(paths)} file(s) (<3); "
+                  "falling back to pooled by-event split for ALL samples", flush=True)
             return {}
         out["val"] += paths[:nv]; out["test"] += paths[nv:nv + nt]; out["train"] += paths[nv + nt:]
     return out
@@ -82,12 +84,24 @@ def main():
 
     clue_ro = lambda z, e, g: clue(z, e.clue_weights(), dc=g[0], rhoc=g[1])
     ward_ro = lambda z, e, g: ward_readout(z, g)
-    routes = a.routes.split(",")
-    if "g0" in routes:
+    results_path = a.run_dir / "results.json"
+
+    def save():
+        results_path.write_text(json.dumps(res, indent=2))
+
+    def guarded(tag, fn):
+        """Run one route; on failure record the traceback in results and continue."""
+        try:
+            fn()
+        except Exception:
+            res[f"{tag}_error"] = traceback.format_exc(limit=5)
+            print(tag, "FAILED:", res[f"{tag}_error"].strip().splitlines()[-1], flush=True)
+        save()
+
+    def run_g0():
         res["g0_clue"] = tune(val, test, lambda e: e.graph_coordinates(), clue_grid, clue_ro, "g0_clue")
-    for enc in ("dec", "dec_static", "attention"):
-        if enc not in routes:
-            continue
+
+    def run_encoder(enc):
         cfg = Config(encoder=enc, objective="supcon", epochs=a.epochs, k=16, embedding_dim=8, max_nodes=a.max_nodes or 10**9, device=a.device, seed=a.seed)
         t0 = time.perf_counter(); meta = fit(cfg, train, val, a.run_dir / enc); tt = time.perf_counter() - t0
         model = build_encoder(cfg); model.load_state_dict(torch.load(a.run_dir / enc / "best.pt", map_location=a.device)); model.to(a.device).eval()
@@ -100,7 +114,8 @@ def main():
         res[f"{enc}_ward"] = tune(val, test, z_of, ward_grid, ward_ro, f"{enc}_ward")
         res[enc] = {"train_seconds": tt, "n_params": meta["n_params"], "best_val_loss": meta["best"]["val_loss"], "sec_per_event_inference": inf,
                     "recall_at_10": float(np.mean([recall_at_k(z_of(e), e.labels, 10) for e in test]))}
-    if "dec_oc" in routes:
+
+    def run_oc():
         cfg = Config(encoder="dec", objective="oc", epochs=a.epochs, k=16, embedding_dim=8, max_nodes=a.max_nodes or 10**9, device=a.device, seed=a.seed)
         t0 = time.perf_counter(); meta = fit(cfg, train, val, a.run_dir / "dec_oc"); tt = time.perf_counter() - t0
         model = build_encoder(cfg); model.load_state_dict(torch.load(a.run_dir / "dec_oc" / "best.pt", map_location=a.device)); model.to(a.device).eval()
@@ -111,7 +126,17 @@ def main():
         oc_grid = [(tb, td) for tb in (0.02, 0.05, 0.1, 0.2, 0.3, 0.5) for td in (0.1, 0.2, 0.3, 0.5, 0.8, 1.0, 1.5)]
         res["dec_oc"] = tune(val, test, xb, oc_grid, lambda p, e, g: oc_readout(p[0], p[1], t_beta=g[0], t_d=g[1]), "dec_oc")
         res["dec_oc"].update(train_seconds=tt, n_params=meta["n_params"], best_val_loss=meta["best"]["val_loss"])
-    (a.run_dir / "results.json").write_text(json.dumps(res, indent=2)); print("DONE", a.run_dir / "results.json")
+
+    routes = a.routes.split(",")
+    if "g0" in routes:
+        guarded("g0", run_g0)
+    for enc in ("dec", "dec_static", "attention"):
+        if enc in routes:
+            guarded(enc, lambda e=enc: run_encoder(e))
+    if "dec_oc" in routes:
+        guarded("dec_oc", run_oc)
+    save()
+    print("DONE", results_path)
 
 
 if __name__ == "__main__":
