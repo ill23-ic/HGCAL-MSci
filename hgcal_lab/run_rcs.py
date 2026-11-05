@@ -50,13 +50,23 @@ def split_files(data_dir: Path, seed: int = 42) -> dict[str, list[Path]]:
 
 
 def load(paths, max_events):
-    """Stream events file-by-file; stop parsing as soon as max_events is reached."""
-    es = []
-    for p in paths:
-        remaining = (max_events - len(es)) if max_events else None
-        es.extend(read_jsonl_gz(p, max_events=remaining))
-        if max_events and len(es) >= max_events:
-            break
+    """Stream events lazily. With a cap, pull events round-robin across the (already
+    sample-interleaved) file list so a small max_events covers every sample directory."""
+    if not max_events:
+        return [e for p in paths for e in read_jsonl_gz(p)]
+    readers = [read_jsonl_gz(p) for p in paths]
+    es: list = []
+    active = readers
+    while active and len(es) < max_events:
+        survivors = []
+        for g in active:
+            if len(es) >= max_events:
+                break
+            e = next(g, None)
+            if e is not None:
+                es.append(e)
+                survivors.append(g)
+        active = survivors
     return es
 
 

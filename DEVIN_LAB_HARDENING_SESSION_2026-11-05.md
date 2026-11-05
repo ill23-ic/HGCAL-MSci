@@ -43,9 +43,10 @@ Correctness / baseline parity
 - Node-cap behaviour now matches `ticl_gnn.py`: training resamples the cap each epoch
   (seeded per `(seed, epoch, event)`, order-independent); validation-loss and metric
   evaluation use a fixed subset per event. Previously every split was capped once at load.
-- `load()` early-stops at event granularity via `read_jsonl_gz(max_events=)` and
-  `split_files` round-robin interleaves sample dirs, so a small `--max-events` covers all
-  samples. Split membership unchanged (manifest parity preserved).
+- `load()` early-stops at event granularity via `read_jsonl_gz(max_events=)` and pulls
+  events round-robin across files, while `split_files` round-robin interleaves sample dirs —
+  so a small `--max-events` covers every sample (verified: cap of 4 over 4 sample dirs
+  yields exactly 1 event each). Split membership unchanged (manifest parity preserved).
 - `--no-test` dev mode: test split not loaded, metrics reported as `val_*` — use for
   iteration; default full runs still evaluate test once.
 - `torch.load(..., weights_only=True)`; logging scalars detached (warnings silenced).
@@ -64,10 +65,16 @@ Correctness / baseline parity
 
 1. Calibrate walltime — 6h default is unvalidated. Suggested probe:
    `HGCAL_LAB_ROUTES=g0,dec HGCAL_LAB_EPOCHS=5 HGCAL_LAB_EXTRA="--no-test --max-events 200"`.
+   A 200-event cap now samples all multiplicity classes evenly (round-robin), but it is
+   still a small fraction of the data — treat it as a smoke probe, not a resource model.
 2. On the login node: confirm `local/venv` has numpy/scipy/torch, `module avail PyTorch`
    matches `submit_lab.pbs`, and `HGCAL_DATA_DIR` exists.
-3. Optimiser/resume checkpointing not implemented — v4 scope if wanted.
-4. `experiments_real{,_oc,_ward}.py` are dev-box leftovers with hardcoded `/home/ubuntu`
+3. Matched-input comparison vs CLUEEEE is NOT yet possible: sampling policy now matches
+   (resample-per-epoch train, fixed-subset eval) but the rng seeds differ, so old and new
+   runs see different node subsets. Needs shared sampled-node IDs or a common selection
+   replayed in both runners before old-vs-new numbers are directly comparable (v4 scope).
+4. Optimiser/resume checkpointing not implemented — v4 scope if wanted.
+5. `experiments_real{,_oc,_ward}.py` are dev-box leftovers with hardcoded `/home/ubuntu`
    paths — dead code, remove or port to run_rcs when convenient.
 
 ## Review ledger (external review findings -> status)
@@ -80,3 +87,9 @@ Correctness / baseline parity
 - load() read-then-truncate -> fixed (true early stop)
 - fixed cap at load broke baseline parity -> fixed (per-epoch resample / fixed eval subset)
 - run.json lost on kill -> history.jsonl append-only (run.json still end-of-fit; acceptable)
+- file-level interleave still starved small caps -> fixed (event-level round-robin)
+- subsample seeds differ from CLUEEEE digest scheme -> OPEN: policy parity now, but not
+  matched-input comparison (~100/256 shared nodes on a probed val event). An exact
+  old-vs-new comparison needs shared sampled-node IDs or re-evaluation on a common
+  selection; `Event.meta["sampled_indices"]` already records our draws, so exporting or
+  replaying a common selection is possible when needed (v4 scope).
