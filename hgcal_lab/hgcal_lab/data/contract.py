@@ -85,9 +85,15 @@ class Event:
         return out
 
 
-def read_jsonl_gz(path: str | Path, max_events: int | None = None) -> Iterator[Event]:
-    """Stream events from one CLUEEEE-format file; validates like the supplied cache builder."""
+def read_jsonl_gz(path: str | Path, max_events: int | None = None, *, source: str | None = None,
+                  source_sha256: str | None = None) -> Iterator[Event]:
+    """Stream events from one CLUEEEE-format file; validates like the supplied cache builder.
+
+    ``meta`` carries provenance: ``source`` (data-dir-relative path, default: file name),
+    ``record_index`` (0-based line number) and ``event_key`` (see ``data/manifest.py``).
+    """
     count = 0
+    source = source if source is not None else Path(path).name
     with gzip.open(path, "rt") as stream:
         for line in stream:
             record = json.loads(line)
@@ -99,7 +105,11 @@ def read_jsonl_gz(path: str | Path, max_events: int | None = None) -> Iterator[E
             if ((labels < -1) | (labels >= ngen)).any():
                 raise ValueError(f"{path}: gen_idx out of range")
             event_id = (record.get("run", 0), record.get("luminosityBlock", 0), record.get("event", count))
-            yield Event(xyz, energy, labels, event_id, meta={"n_gen": ngen, "gen_energy": list(record["genparticles"]["energy"])})
+            meta = {"n_gen": ngen, "gen_energy": list(record["genparticles"]["energy"]), "source": source,
+                    "record_index": count, "event_key": f"{source}#{count}@{int(event_id[0])}/{int(event_id[1])}/{int(event_id[2])}"}
+            if source_sha256:
+                meta["source_sha256"] = source_sha256
+            yield Event(xyz, energy, labels, event_id, meta=meta)
             count += 1
             if max_events is not None and count >= max_events:
                 return

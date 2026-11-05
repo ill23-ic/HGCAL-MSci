@@ -39,6 +39,7 @@ class Config:
     max_nodes: int = 256
     seed: int = 42
     device: str = "cpu"
+    force_soft_solve: bool = False   # historical behaviour: run soft CLUE even when lambda_clue == 0
 
 
 def seed_all(seed: int) -> None:
@@ -88,7 +89,7 @@ def objective(model, batch: dict, cfg: Config) -> tuple[torch.Tensor, dict]:
     con = supcon_loss(z, batch["labels"], cfg.temperature)
     parts = {"contrastive": float(con.detach())}
     total = con
-    if cfg.objective == "supcon_softclue":
+    if cfg.objective == "supcon_softclue" and (cfg.lambda_clue != 0 or cfg.force_soft_solve):
         res = soft_clue(z.double(), batch["weights"].double(), dc=cfg.clue_dc, rhoc=cfg.clue_rhoc)
         known = batch["labels"] >= 0
         same = (batch["labels"][:, None] == batch["labels"][None, :]) & known[:, None] & known[None, :]
@@ -99,6 +100,9 @@ def objective(model, batch: dict, cfg: Config) -> tuple[torch.Tensor, dict]:
                             (-torch.log1p(-C[neg])).mean() if neg.any() else C.sum() * 0]).mean()
         total = con + cfg.lambda_clue * pair.float()
         parts["clue_pair"] = float(pair.detach())
+    elif cfg.objective == "supcon_softclue":
+        parts["clue_pair"] = 0.0
+        parts["soft_solve_skipped"] = 1.0
     return total, parts
 
 

@@ -49,12 +49,19 @@ def split_files(data_dir: Path, seed: int = 42) -> dict[str, list[Path]]:
     return out
 
 
-def load(paths, max_events):
+def load(paths, max_events, data_dir=None, digests=None):
     """Stream events lazily. With a cap, pull events round-robin across the (already
-    sample-interleaved) file list so a small max_events covers every sample directory."""
+    sample-interleaved) file list so a small max_events covers every sample directory.
+    ``data_dir``/``digests`` (shared-selection mode) attach the source-relative path and file
+    sha256 to every event so predictions carry a stable identity."""
+    def rd(p):
+        if data_dir is None:
+            return read_jsonl_gz(p)
+        rel = str(Path(p).relative_to(data_dir))
+        return read_jsonl_gz(p, source=rel, source_sha256=(digests or {}).get(rel))
     if not max_events:
-        return [e for p in paths for e in read_jsonl_gz(p)]
-    readers = [read_jsonl_gz(p) for p in paths]
+        return [e for p in paths for e in rd(p)]
+    readers = [rd(p) for p in paths]
     es: list = []
     active = readers
     while active and len(es) < max_events:
@@ -87,14 +94,28 @@ def main():
     ap.add_argument("--no-test", action="store_true",
                     help="dev mode: tune and report on validation only; the test split is not loaded")
     ap.add_argument("--overwrite", action="store_true", help="allow reusing a non-empty run directory")
+    ap.add_argument("--selection", choices=("historical", "shared"), default="historical",
+                    help="historical: per-run eval subsample seeded by (seed+i) (the behaviour of every run so far); "
+                         "shared: frozen split + node-selection manifests (sha256-seeded per event) written to the run dir, "
+                         "plus per-route prediction stores under <run-dir>/predictions for replay/comparison")
+    ap.add_argument("--selection-manifest", type=Path, default=None,
+                    help="shared mode: reuse an existing selection_val.jsonl instead of building one (rejects mismatched events)")
     a = ap.parse_args()
     if a.run_dir.exists() and any(a.run_dir.iterdir()) and not a.overwrite:
         sys.exit(f"run dir {a.run_dir} is not empty; pass --overwrite or choose a fresh --run-dir")
     a.run_dir.mkdir(parents=True, exist_ok=True)
     sp = split_files(a.data_dir, a.seed)
+    shared = a.selection == "shared"
+    digests = None
+    if sp and shared:
+        from hgcal_lab.data.manifest import build_split_manifest
+        split_m = build_split_manifest(a.data_dir, sp, rule="split_files(): per-sample-dir 80/12/8 by file, seed", seed=a.seed)
+        split_m.write(a.run_dir / "split_manifest.json")
+        digests = {f["path"]: f["sha256"] for fs in split_m.files.values() for f in fs}
     if sp:
-        train, val = (load(sp[k], a.max_events) for k in ("train", "val"))
-        test = [] if a.no_test else load(sp["test"], a.max_events)
+        dd = a.data_dir if shared else None
+        train, val = (load(sp[k], a.max_events, dd, digests) for k in ("train", "val"))
+        test = [] if a.no_test else load(sp["test"], a.max_events, dd, digests)
         split_desc = {k: [str(p.relative_to(a.data_dir)) for p in v] for k, v in sp.items()}
     else:
         es = load(sorted(a.data_dir.rglob("*.jsonl.gz")), a.max_events)
@@ -108,11 +129,33 @@ def main():
         fixed subsample; training resamples each epoch inside fit())."""
         return [e.subsample(a.max_nodes, np.random.default_rng(a.seed + i)) for i, e in enumerate(es)] if a.max_nodes else es
 
-    val_eval, test_eval = eval_view(val), eval_view(test)
+    selection_digest_val = None
+    if shared:
+        from hgcal_lab.data.manifest import SelectionManifest
+        if a.selection_manifest:
+            sel_val = SelectionManifest.read(a.selection_manifest)
+            if (sel_val.max_nodes, sel_val.seed) != (a.max_nodes, a.seed):
+                sys.exit(f"selection manifest was built with max_nodes={sel_val.max_nodes} seed={sel_val.seed}, run asks {a.max_nodes}/{a.seed}")
+        else:
+            sel_val = SelectionManifest(split="val", max_nodes=a.max_nodes, seed=a.seed)
+            for e in val:
+                sel_val.add(e)
+        sel_val.write(a.run_dir / "selection_val.jsonl")
+        selection_digest_val = sel_val.digest()
+        val_eval = [sel_val.select(e) for e in val]           # raises MismatchError on unknown/changed events
+        sel_test = SelectionManifest(split="test", max_nodes=a.max_nodes, seed=a.seed)
+        for e in test:
+            sel_test.add(e)
+        if test:
+            sel_test.write(a.run_dir / "selection_test.jsonl")
+        test_eval = [sel_test.select(e) for e in test]
+    else:
+        val_eval, test_eval = eval_view(val), eval_view(test)
     res = {"split": split_desc, "n_events": {"train": len(train), "val": len(val), "test": len(test)}, "max_nodes": a.max_nodes,
            "device": a.device, "torch": torch.__version__, "host": platform.node(), "epochs": a.epochs, "seed": a.seed,
            "test_evaluated": not a.no_test,
-           "node_cap": {"train": "resampled each epoch", "eval": "fixed subset per event"} if a.max_nodes else "off"}
+           "node_cap": {"train": "resampled each epoch", "eval": "fixed subset per event"} if a.max_nodes else "off",
+           "selection_mode": a.selection, "selection_manifest_digest_val": selection_digest_val}
     print(json.dumps({k: res[k] for k in ("n_events", "max_nodes", "device")}), flush=True)
     clue_grid = [(dc, r) for dc in (0.1, 0.2, 0.3, 0.5, 0.8, 1.2) for r in (1, 2, 4, 8, 16, 32)]
     ward_grid = (0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 3.0, 5.0, 8.0)
@@ -131,6 +174,27 @@ def main():
     ward_ro = lambda z, e, g: ward_readout(z, g)
     results_path = a.run_dir / "results.json"
 
+    def export(route, fn_pred, readout, params, *, model_id, objective_id, readout_id, embedding_of=None):
+        """shared mode only: write the full evaluated split (not 4 examples) as a prediction store."""
+        if not shared:
+            return None
+        from hgcal_lab.eval.predictions import PredictionStore, record_from_event
+        eval_set, split = (test_eval, "test") if test_eval else (val_eval, "val")
+        st = PredictionStore.create(a.run_dir / "predictions" / route, model_id=model_id, objective_id=objective_id, readout_id=readout_id,
+                                    split=split, data_source=f"REAL LC data {a.data_dir} (max_nodes={a.max_nodes}, max_events={a.max_events})",
+                                    readout_parameters={"params": params}, selection_manifest_digest=selection_digest_val,
+                                    overwrite=a.overwrite)
+        for e in eval_set:
+            z = fn_pred(e)
+            try:
+                lab, status = readout(z, e, params), "ok"
+            except Exception as ex:  # keep the event, mark it
+                lab, status = np.full(e.n, -1, dtype=np.int64), f"readout_failed:{type(ex).__name__}"
+            emb = embedding_of(z) if embedding_of else (z if isinstance(z, np.ndarray) else None)
+            st.add(record_from_event(e, split, labels=lab, embedding=emb, status=status, readout_parameters={"params": params}))
+        st.close()
+        return str(Path("predictions") / route)
+
     def save():
         tmp = results_path.with_name(results_path.name + ".tmp")
         tmp.write_text(json.dumps(res, indent=2))
@@ -147,6 +211,8 @@ def main():
 
     def run_g0():
         res["g0_clue"] = tune(val_eval, test_eval, lambda e: e.graph_coordinates(), clue_grid, clue_ro, "g0_clue")
+        res["g0_clue"]["predictions"] = export("g0_clue", lambda e: e.graph_coordinates(), clue_ro, res["g0_clue"]["params"],
+                                               model_id="g0_geometry", objective_id="none", readout_id="hard_clue")
 
     def run_encoder(enc):
         cfg = Config(encoder=enc, objective="supcon", epochs=a.epochs, k=16, embedding_dim=8, max_nodes=a.max_nodes or 10**9, device=a.device, seed=a.seed)
@@ -160,6 +226,8 @@ def main():
         t0 = time.perf_counter(); [z_of(e) for e in eval_es]; inf = (time.perf_counter() - t0) / max(len(eval_es), 1)
         res[f"{enc}_clue"] = tune(val_eval, test_eval, z_of, clue_grid, clue_ro, f"{enc}_clue")
         res[f"{enc}_ward"] = tune(val_eval, test_eval, z_of, ward_grid, ward_ro, f"{enc}_ward")
+        res[f"{enc}_clue"]["predictions"] = export(f"{enc}_clue", z_of, clue_ro, res[f"{enc}_clue"]["params"], model_id=enc, objective_id="supcon", readout_id="hard_clue")
+        res[f"{enc}_ward"]["predictions"] = export(f"{enc}_ward", z_of, ward_ro, res[f"{enc}_ward"]["params"], model_id=enc, objective_id="supcon", readout_id="ward")
         res[enc] = {"train_seconds": tt, "n_params": meta["n_params"], "best_val_loss": meta["best"]["val_loss"], "sec_per_event_inference": inf,
                     "recall_at_10": float(np.mean([recall_at_k(z_of(e), e.labels, 10) for e in eval_es]))}
 
@@ -174,6 +242,8 @@ def main():
         oc_grid = [(tb, td) for tb in (0.02, 0.05, 0.1, 0.2, 0.3, 0.5) for td in (0.1, 0.2, 0.3, 0.5, 0.8, 1.0, 1.5)]
         res["dec_oc"] = tune(val_eval, test_eval, xb, oc_grid, lambda p, e, g: oc_readout(p[0], p[1], t_beta=g[0], t_d=g[1]), "dec_oc")
         res["dec_oc"].update(train_seconds=tt, n_params=meta["n_params"], best_val_loss=meta["best"]["val_loss"])
+        res["dec_oc"]["predictions"] = export("dec_oc", xb, lambda p, e, g: oc_readout(p[0], p[1], t_beta=g[0], t_d=g[1]), res["dec_oc"]["params"],
+                                              model_id="dec", objective_id="oc", readout_id="oc_native", embedding_of=lambda p: np.asarray(p[0]))
 
     routes = a.routes.split(",")
     if "g0" in routes:

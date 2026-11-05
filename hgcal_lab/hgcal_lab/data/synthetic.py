@@ -64,4 +64,7 @@ def make_event(rng: np.random.Generator, n_showers: int = 3, separation: float =
 
 def make_dataset(n_events: int, seed: int = 0, **kwargs) -> list[Event]:
     rng = np.random.default_rng(seed)
-    return [make_event(rng, event_id=(1, 1, i), n_showers=int(rng.integers(2, 6)), **kwargs) for i in range(n_events)]
+    events = [make_event(rng, event_id=(1, 1, i), n_showers=int(rng.integers(2, 6)), **kwargs) for i in range(n_events)]
+    for i, e in enumerate(events):  # stable in-memory identity (see data/manifest.py); not a file
+        e.meta.update(source=f"synthetic(seed={seed})", record_index=i, event_key=f"synthetic(seed={seed})#{i}@1/1/{i}")
+    return events
