@@ -127,6 +127,7 @@ def fit(cfg: Config, train: list[Event], val: list[Event], run_dir: str | Path) 
                 vlosses.append(float(vloss))
         row = {"epoch": epoch + 1, "train_loss": float(np.mean(losses)), "val_loss": float(np.mean(vlosses))}
         history.append(row)
+        (run_dir / "history.jsonl").write_text("".join(json.dumps(r) + "\n" for r in history))
         if best is None or row["val_loss"] < best["val_loss"]:
             best = row; torch.save(model.state_dict(), run_dir / "best.pt")
     meta = {"config": asdict(cfg), "history": history, "best": best, "seconds": time.perf_counter() - t0,

@@ -41,7 +41,12 @@ def split_files(data_dir: Path, seed: int = 42) -> dict[str, list[Path]]:
 
 
 def load(paths, max_events, cap, seed):
-    es = [e for p in paths for e in read_jsonl_gz(p)][: max_events or None]
+    es = []
+    for p in paths:
+        es.extend(read_jsonl_gz(p))
+        if max_events and len(es) >= max_events:
+            del es[max_events:]
+            break
     return [e.subsample(cap, np.random.default_rng(seed + i)) if cap else e for i, e in enumerate(es)]
 
 
@@ -59,27 +64,39 @@ def main():
     ap.add_argument("--routes", default="g0,dec,dec_static,attention,dec_oc")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--no-test", action="store_true",
+                    help="dev mode: tune and report on validation only; the test split is not loaded")
+    ap.add_argument("--overwrite", action="store_true", help="allow reusing a non-empty run directory")
     a = ap.parse_args()
+    if a.run_dir.exists() and any(a.run_dir.iterdir()) and not a.overwrite:
+        sys.exit(f"run dir {a.run_dir} is not empty; pass --overwrite or choose a fresh --run-dir")
     a.run_dir.mkdir(parents=True, exist_ok=True)
     sp = split_files(a.data_dir, a.seed)
     if sp:
-        train, val, test = (load(sp[k], a.max_events, a.max_nodes, a.seed) for k in ("train", "val", "test"))
+        train, val = (load(sp[k], a.max_events, a.max_nodes, a.seed) for k in ("train", "val"))
+        test = [] if a.no_test else load(sp["test"], a.max_events, a.max_nodes, a.seed)
         split_desc = {k: [str(p.relative_to(a.data_dir)) for p in v] for k, v in sp.items()}
     else:
         es = load(sorted(a.data_dir.rglob("*.jsonl.gz")), a.max_events, a.max_nodes, a.seed)
         idx = np.random.default_rng(a.seed).permutation(len(es)); n = len(es)
-        train, val, test = [es[i] for i in idx[: int(.7 * n)]], [es[i] for i in idx[int(.7 * n): int(.85 * n)]], [es[i] for i in idx[int(.85 * n):]]
+        train, val = [es[i] for i in idx[: int(.7 * n)]], [es[i] for i in idx[int(.7 * n): int(.85 * n)]]
+        test = [] if a.no_test else [es[i] for i in idx[int(.85 * n):]]
         split_desc = "by-event 70/15/15 (fewer than 3 files per sample)"
     res = {"split": split_desc, "n_events": {"train": len(train), "val": len(val), "test": len(test)}, "max_nodes": a.max_nodes,
-           "device": a.device, "torch": torch.__version__, "host": platform.node(), "epochs": a.epochs, "seed": a.seed}
+           "device": a.device, "torch": torch.__version__, "host": platform.node(), "epochs": a.epochs, "seed": a.seed,
+           "test_evaluated": not a.no_test, "cap_fixed_at_load": bool(a.max_nodes)}
     print(json.dumps({k: res[k] for k in ("n_events", "max_nodes", "device")}), flush=True)
     clue_grid = [(dc, r) for dc in (0.1, 0.2, 0.3, 0.5, 0.8, 1.2) for r in (1, 2, 4, 8, 16, 32)]
     ward_grid = (0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 3.0, 5.0, 8.0)
 
     def tune(es_val, es_test, fn_pred, grid, readout, tag):
+        if not es_val:
+            raise ValueError("empty validation set: nothing to tune or report on")
         best = max(grid, key=lambda g: float(np.nanmean([adjusted_rand_index(e.labels, readout(fn_pred(e), e, g)) for e in es_val])))
-        t0 = time.perf_counter(); rows = [evaluate_event(e.labels, readout(fn_pred(e), e, best), e.energy) for e in es_test]
-        out = summarise(rows); out.update(params=best, sec_per_event_readout=(time.perf_counter() - t0) / len(es_test))
+        eval_set, prefix = (es_test, "") if es_test else (es_val, "val_")  # --no-test: report val metrics
+        t0 = time.perf_counter(); rows = [evaluate_event(e.labels, readout(fn_pred(e), e, best), e.energy) for e in eval_set]
+        out = {prefix + k: v for k, v in summarise(rows).items()}
+        out.update(params=best, sec_per_event_readout=(time.perf_counter() - t0) / max(len(eval_set), 1))
         print(tag, json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in out.items()}), flush=True); return out
 
     clue_ro = lambda z, e, g: clue(z, e.clue_weights(), dc=g[0], rhoc=g[1])
@@ -87,7 +104,9 @@ def main():
     results_path = a.run_dir / "results.json"
 
     def save():
-        results_path.write_text(json.dumps(res, indent=2))
+        tmp = results_path.with_name(results_path.name + ".tmp")
+        tmp.write_text(json.dumps(res, indent=2))
+        tmp.replace(results_path)  # atomic on the same filesystem
 
     def guarded(tag, fn):
         """Run one route; on failure record the traceback in results and continue."""
@@ -109,11 +128,12 @@ def main():
         def z_of(e, m=model, c=cache):
             if id(e) not in c: c[id(e)] = embed(m, e, a.device)
             return c[id(e)]
-        t0 = time.perf_counter(); [z_of(e) for e in test]; inf = (time.perf_counter() - t0) / len(test)
+        eval_es = test or val
+        t0 = time.perf_counter(); [z_of(e) for e in eval_es]; inf = (time.perf_counter() - t0) / max(len(eval_es), 1)
         res[f"{enc}_clue"] = tune(val, test, z_of, clue_grid, clue_ro, f"{enc}_clue")
         res[f"{enc}_ward"] = tune(val, test, z_of, ward_grid, ward_ro, f"{enc}_ward")
         res[enc] = {"train_seconds": tt, "n_params": meta["n_params"], "best_val_loss": meta["best"]["val_loss"], "sec_per_event_inference": inf,
-                    "recall_at_10": float(np.mean([recall_at_k(z_of(e), e.labels, 10) for e in test]))}
+                    "recall_at_10": float(np.mean([recall_at_k(z_of(e), e.labels, 10) for e in eval_es]))}
 
     def run_oc():
         cfg = Config(encoder="dec", objective="oc", epochs=a.epochs, k=16, embedding_dim=8, max_nodes=a.max_nodes or 10**9, device=a.device, seed=a.seed)
@@ -136,7 +156,11 @@ def main():
     if "dec_oc" in routes:
         guarded("dec_oc", run_oc)
     save()
+    failures = [k for k in res if k.endswith("_error")]
+    if failures:
+        print("FAILED ROUTES:", ", ".join(failures), flush=True)
     print("DONE", results_path)
+    sys.exit(1 if failures else 0)
 
 
 if __name__ == "__main__":

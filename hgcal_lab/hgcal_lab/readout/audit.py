@@ -49,7 +49,7 @@ def audit(fn, x: torch.Tensor, w: torch.Tensor, *, dc: float, rhoc: float, fd_ep
     perm = torch.randperm(x.shape[0])
     with torch.no_grad():
         Cp = fn(x[perm], w[perm], tags=tags[perm]).coassignment
-    report["permutation_invariance_max_diff"] = float((Cp - C[perm][:, perm]).abs().max())
+    report["permutation_invariance_max_diff"] = float((Cp - C[perm][:, perm]).abs().max().detach())
     return report
 
 
