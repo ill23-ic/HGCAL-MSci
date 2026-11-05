@@ -1,0 +1,14 @@
+# Third-party source, snapshots, data, environments and results stay local.
+local/
+CLUEEEE/
+*.tgz
+*.root
+*.npz
+*.pt
+*.jsonl.gz
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+*.o[0-9]*
+*.e[0-9]*

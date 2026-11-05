@@ -1,0 +1,42 @@
+#!/bin/bash
+#PBS -N hgcal_baseline
+#PBS -l select=1:ncpus=4:mem=24gb:ngpus=1
+#PBS -l walltime=02:00:00
+#PBS -j oe
+
+# Submit from HGCAL-MSci. Defaults are the module verified on ill23's RCS
+# account and this project's own venv; UROP environments are not used.
+set -euo pipefail
+cd "${PBS_O_WORKDIR:?Submit this file using qsub from HGCAL-MSci}"
+HGCAL_MODULE="${HGCAL_MODULE-PyTorch/2.1.2-foss-2023a-CUDA-12.1.1}"
+if [[ -n "$HGCAL_MODULE" ]]; then
+    module load "$HGCAL_MODULE"
+fi
+PYTHON_BIN="${HGCAL_PYTHON:-$PWD/local/venv/bin/python}"
+if [[ ! -x "$PYTHON_BIN" ]]; then
+    echo "Missing HGCAL Python environment: $PYTHON_BIN. Follow README.md section 2." >&2
+    exit 2
+fi
+export OMP_NUM_THREADS=4
+export OPENBLAS_NUM_THREADS=4
+export MKL_NUM_THREADS=4
+export PYTHONUNBUFFERED=1
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONNOUSERSITE=1
+
+args=(--mode "${HGCAL_MODE:-trial}" --device cuda --threads 4)
+if [[ -n "${HGCAL_DATA_DIR:-}" ]]; then
+    args+=(--data-dir "$HGCAL_DATA_DIR")
+fi
+if [[ -n "${HGCAL_EPOCHS:-}" ]]; then
+    args+=(--epochs "$HGCAL_EPOCHS")
+fi
+if [[ -n "${HGCAL_CONFIG:-}" ]]; then
+    args+=(--config "$HGCAL_CONFIG")
+fi
+if [[ -n "${HGCAL_RUN_DIR:-}" ]]; then
+    args+=(--run-dir "$HGCAL_RUN_DIR")
+fi
+echo "Job ${PBS_JOBID:-unknown}: $(date -u); host $(hostname)"
+echo "Python: $PYTHON_BIN; mode: ${HGCAL_MODE:-trial}"
+"$PYTHON_BIN" -u train.py "${args[@]}"
