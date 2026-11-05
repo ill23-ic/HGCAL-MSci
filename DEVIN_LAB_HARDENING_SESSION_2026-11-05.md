@@ -14,6 +14,8 @@ PBS, put both it and `HGCAL-MSci` under git, and pushed `HGCAL-MSci` to GitHub
 ## Commits on HGCAL-MSci main
 
 ```
+8bd1e68 Event-level round-robin loading; record matched-input comparison as open item
+24676dd Session notes: v3 review, hardening and pre-flight checklist
 464829d Baseline parity: per-epoch node resample (train), fixed subset (eval);
         event-level early-stop loading; group-interleaved splits; append-only history
 5a727af Review fixes: --no-test dev mode, nonzero exit on failed routes, atomic results,
