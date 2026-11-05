@@ -106,6 +106,8 @@ def fit(cfg: Config, train: list[Event], val: list[Event], run_dir: str | Path) 
     run_dir = Path(run_dir); run_dir.mkdir(parents=True, exist_ok=True)
     seed_all(cfg.seed)
     rng = np.random.default_rng(cfg.seed)
+    hist = run_dir / "history.jsonl"
+    hist.unlink(missing_ok=True)
     model = build_encoder(cfg).to(cfg.device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=cfg.epochs)
@@ -114,7 +116,9 @@ def fit(cfg: Config, train: list[Event], val: list[Event], run_dir: str | Path) 
         model.train(); opt.zero_grad(); losses = []
         order = rng.permutation(len(train))
         for step, i in enumerate(order, 1):
-            batch = event_tensors(train[i].subsample(cfg.max_nodes, rng), cfg.device)
+            # resample the node cap each epoch, seeded per (seed, epoch, event) like the baseline
+            sub_rng = np.random.default_rng((cfg.seed, epoch, int(i)))
+            batch = event_tensors(train[i].subsample(cfg.max_nodes, sub_rng), cfg.device)
             loss, _ = objective(model, batch, cfg)
             (loss / cfg.accumulation).backward(); losses.append(float(loss.detach()))
             if step % cfg.accumulation == 0 or step == len(order):
@@ -122,12 +126,15 @@ def fit(cfg: Config, train: list[Event], val: list[Event], run_dir: str | Path) 
         sched.step()
         model.eval(); vlosses = []
         with torch.no_grad():
-            for e in val:
-                vloss, _ = objective(model, event_tensors(e.subsample(cfg.max_nodes, rng), cfg.device), cfg)
+            for j, e in enumerate(val):
+                # fixed subset per event across epochs (baseline: eval uses a fixed subsample)
+                v_rng = np.random.default_rng((cfg.seed + 999_983, j))
+                vloss, _ = objective(model, event_tensors(e.subsample(cfg.max_nodes, v_rng), cfg.device), cfg)
                 vlosses.append(float(vloss))
         row = {"epoch": epoch + 1, "train_loss": float(np.mean(losses)), "val_loss": float(np.mean(vlosses))}
         history.append(row)
-        (run_dir / "history.jsonl").write_text("".join(json.dumps(r) + "\n" for r in history))
+        with hist.open("a") as fh:  # append-only: completed epochs survive an interruption
+            fh.write(json.dumps(row) + "\n")
         if best is None or row["val_loss"] < best["val_loss"]:
             best = row; torch.save(model.state_dict(), run_dir / "best.pt")
     meta = {"config": asdict(cfg), "history": history, "best": best, "seconds": time.perf_counter() - t0,

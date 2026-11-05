@@ -1,8 +1,9 @@
 """One-command lab comparison for RCS (or CPU smoke). Stratified FILE split 80/12/8 per sample directory
 (same rule as the CLUEEEE baseline, seed 42), full events unless --max-nodes, GPU if available.
 Routes: G0 geometry+CLUE; DEC / DEC-static / attention + SupCon with CLUE and Ward readouts; DEC + OC.
-Readout thresholds tuned on validation only; test evaluated once per route. Writes <run-dir>/results.json.
-Private data; nothing here uploads anything."""
+Readout thresholds tuned on validation only; test evaluated once per route (--no-test for dev runs).
+Node cap: resampled per epoch for training and fixed per event for evaluation (baseline parity).
+Writes <run-dir>/results.json. Private data; nothing here uploads anything."""
 from __future__ import annotations
 
 import argparse, json, platform, sys, time, traceback
@@ -28,7 +29,7 @@ def split_files(data_dir: Path, seed: int = 42) -> dict[str, list[Path]]:
     for p in files:
         groups.setdefault(p.relative_to(data_dir).parts[0] if p.parent != data_dir else "flat", []).append(p)
     rng = np.random.default_rng(seed)
-    out = {k: [] for k in ("train", "val", "test")}
+    per_split: dict[str, list[list[Path]]] = {k: [] for k in ("train", "val", "test")}
     for name, paths in sorted(groups.items()):
         paths = [paths[i] for i in rng.permutation(len(paths))]
         nv, nt = max(1, round(0.12 * len(paths))), max(1, round(0.08 * len(paths)))
@@ -36,18 +37,27 @@ def split_files(data_dir: Path, seed: int = 42) -> dict[str, list[Path]]:
             print(f"WARNING: sample '{name}' has {len(paths)} file(s) (<3); "
                   "falling back to pooled by-event split for ALL samples", flush=True)
             return {}
-        out["val"] += paths[:nv]; out["test"] += paths[nv:nv + nt]; out["train"] += paths[nv + nt:]
+        per_split["val"].append(paths[:nv]); per_split["test"].append(paths[nv:nv + nt]); per_split["train"].append(paths[nv + nt:])
+    out = {k: [] for k in ("train", "val", "test")}
+    for split, group_lists in per_split.items():
+        i = 0  # round-robin interleave so a small --max-events still covers every sample
+        while any(i < len(g) for g in group_lists):
+            for g in group_lists:
+                if i < len(g):
+                    out[split].append(g[i])
+            i += 1
     return out
 
 
-def load(paths, max_events, cap, seed):
+def load(paths, max_events):
+    """Stream events file-by-file; stop parsing as soon as max_events is reached."""
     es = []
     for p in paths:
-        es.extend(read_jsonl_gz(p))
+        remaining = (max_events - len(es)) if max_events else None
+        es.extend(read_jsonl_gz(p, max_events=remaining))
         if max_events and len(es) >= max_events:
-            del es[max_events:]
             break
-    return [e.subsample(cap, np.random.default_rng(seed + i)) if cap else e for i, e in enumerate(es)]
+    return es
 
 
 def summarise(rows):
@@ -73,18 +83,26 @@ def main():
     a.run_dir.mkdir(parents=True, exist_ok=True)
     sp = split_files(a.data_dir, a.seed)
     if sp:
-        train, val = (load(sp[k], a.max_events, a.max_nodes, a.seed) for k in ("train", "val"))
-        test = [] if a.no_test else load(sp["test"], a.max_events, a.max_nodes, a.seed)
+        train, val = (load(sp[k], a.max_events) for k in ("train", "val"))
+        test = [] if a.no_test else load(sp["test"], a.max_events)
         split_desc = {k: [str(p.relative_to(a.data_dir)) for p in v] for k, v in sp.items()}
     else:
-        es = load(sorted(a.data_dir.rglob("*.jsonl.gz")), a.max_events, a.max_nodes, a.seed)
+        es = load(sorted(a.data_dir.rglob("*.jsonl.gz")), a.max_events)
         idx = np.random.default_rng(a.seed).permutation(len(es)); n = len(es)
         train, val = [es[i] for i in idx[: int(.7 * n)]], [es[i] for i in idx[int(.7 * n): int(.85 * n)]]
         test = [] if a.no_test else [es[i] for i in idx[int(.85 * n):]]
         split_desc = "by-event 70/15/15 (fewer than 3 files per sample)"
+
+    def eval_view(es):
+        """Fixed node-cap subset per event for metric evaluation (the baseline evaluates on a
+        fixed subsample; training resamples each epoch inside fit())."""
+        return [e.subsample(a.max_nodes, np.random.default_rng(a.seed + i)) for i, e in enumerate(es)] if a.max_nodes else es
+
+    val_eval, test_eval = eval_view(val), eval_view(test)
     res = {"split": split_desc, "n_events": {"train": len(train), "val": len(val), "test": len(test)}, "max_nodes": a.max_nodes,
            "device": a.device, "torch": torch.__version__, "host": platform.node(), "epochs": a.epochs, "seed": a.seed,
-           "test_evaluated": not a.no_test, "cap_fixed_at_load": bool(a.max_nodes)}
+           "test_evaluated": not a.no_test,
+           "node_cap": {"train": "resampled each epoch", "eval": "fixed subset per event"} if a.max_nodes else "off"}
     print(json.dumps({k: res[k] for k in ("n_events", "max_nodes", "device")}), flush=True)
     clue_grid = [(dc, r) for dc in (0.1, 0.2, 0.3, 0.5, 0.8, 1.2) for r in (1, 2, 4, 8, 16, 32)]
     ward_grid = (0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 3.0, 5.0, 8.0)
@@ -118,7 +136,7 @@ def main():
         save()
 
     def run_g0():
-        res["g0_clue"] = tune(val, test, lambda e: e.graph_coordinates(), clue_grid, clue_ro, "g0_clue")
+        res["g0_clue"] = tune(val_eval, test_eval, lambda e: e.graph_coordinates(), clue_grid, clue_ro, "g0_clue")
 
     def run_encoder(enc):
         cfg = Config(encoder=enc, objective="supcon", epochs=a.epochs, k=16, embedding_dim=8, max_nodes=a.max_nodes or 10**9, device=a.device, seed=a.seed)
@@ -128,10 +146,10 @@ def main():
         def z_of(e, m=model, c=cache):
             if id(e) not in c: c[id(e)] = embed(m, e, a.device)
             return c[id(e)]
-        eval_es = test or val
+        eval_es = test_eval or val_eval
         t0 = time.perf_counter(); [z_of(e) for e in eval_es]; inf = (time.perf_counter() - t0) / max(len(eval_es), 1)
-        res[f"{enc}_clue"] = tune(val, test, z_of, clue_grid, clue_ro, f"{enc}_clue")
-        res[f"{enc}_ward"] = tune(val, test, z_of, ward_grid, ward_ro, f"{enc}_ward")
+        res[f"{enc}_clue"] = tune(val_eval, test_eval, z_of, clue_grid, clue_ro, f"{enc}_clue")
+        res[f"{enc}_ward"] = tune(val_eval, test_eval, z_of, ward_grid, ward_ro, f"{enc}_ward")
         res[enc] = {"train_seconds": tt, "n_params": meta["n_params"], "best_val_loss": meta["best"]["val_loss"], "sec_per_event_inference": inf,
                     "recall_at_10": float(np.mean([recall_at_k(z_of(e), e.labels, 10) for e in eval_es]))}
 
@@ -144,7 +162,7 @@ def main():
             if id(e) not in c: c[id(e)] = embed_oc(m, e, a.device)
             return c[id(e)]
         oc_grid = [(tb, td) for tb in (0.02, 0.05, 0.1, 0.2, 0.3, 0.5) for td in (0.1, 0.2, 0.3, 0.5, 0.8, 1.0, 1.5)]
-        res["dec_oc"] = tune(val, test, xb, oc_grid, lambda p, e, g: oc_readout(p[0], p[1], t_beta=g[0], t_d=g[1]), "dec_oc")
+        res["dec_oc"] = tune(val_eval, test_eval, xb, oc_grid, lambda p, e, g: oc_readout(p[0], p[1], t_beta=g[0], t_d=g[1]), "dec_oc")
         res["dec_oc"].update(train_seconds=tt, n_params=meta["n_params"], best_val_loss=meta["best"]["val_loss"])
 
     routes = a.routes.split(",")
