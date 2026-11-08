@@ -10,6 +10,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
+.clue-build/
 .DS_Store
 *.o[0-9]*
 *.e[0-9]*

@@ -250,3 +250,11 @@ Undo removes only checked compatibility symlinks and moves the same original
 entries back. It refuses collisions and unexpected identities. Archive duplicates
 are retained; no original work is deleted. Plan mode can be used without applying.
 
+## Raw CLUEstering baseline
+
+The executable raw-coordinate experiment and exact commands are in
+[baseline/README.md](baseline/README.md). It invokes pinned external CaloEmbed
+and established CLUEstering, records input identities and saves physics metrics
+plus event displays. See [baseline/REPORT.md](baseline/REPORT.md) for the
+verification record and data-access status.
+
