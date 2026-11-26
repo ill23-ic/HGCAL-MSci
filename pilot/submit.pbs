@@ -1,0 +1,25 @@
+#!/bin/bash
+#PBS -N hgcal_hardpilot
+#PBS -l select=1:ncpus=4:mem=24gb:ngpus=1
+#PBS -l walltime=01:00:00
+#PBS -j oe
+set -euo pipefail
+cd "${PBS_O_WORKDIR:?Submit from HGCAL-MSci}"
+module load "${HGCAL_MODULE:-PyTorch/2.1.2-foss-2023a-CUDA-12.1.1}"
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
+export PYTHONUNBUFFERED=1 PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+export CUBLAS_WORKSPACE_CONFIG=:4096:8
+export MPLCONFIGDIR="$PWD/local/pilot-mpl-cache"
+PYTHON_BIN="${HGCAL_PYTHON:-$PWD/local/pilot-venv/bin/python}"
+DATA_DIR="${HGCAL_DATA_DIR:-$HOME/HGCAL/CLUEEEE/closeby_layer_clusters}"
+PREPARED_DIR="${HGCAL_PREPARED:-$PWD/local/pilot-data}"
+case "${HGCAL_MODE:-smoke}" in
+  smoke) args=(--epochs 2 --train-events 8 --val-events 4 --max-nodes 256) ;;
+  pilot) args=(--epochs 5 --train-events 1024 --val-events 128 --max-nodes 512) ;;
+  *) echo 'HGCAL_MODE must be smoke or pilot' >&2; exit 2 ;;
+esac
+RUN_DIR="${HGCAL_RUN_DIR:-$PWD/local/hardpilot-${HGCAL_MODE:-smoke}-${PBS_JOBID}}"
+echo "UTC: $(date -u); host: $(hostname); PBS job: $PBS_JOBID"
+module list
+"$PYTHON_BIN" -u run_pilot.py train --data "$DATA_DIR" --prepared "$PREPARED_DIR" \
+  --output "$RUN_DIR" --device cuda --threads 4 "${args[@]}"

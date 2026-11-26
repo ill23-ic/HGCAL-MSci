@@ -1,0 +1,21 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -N hgnext
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=08:00:00
+#PBS -j oe
+set -eo pipefail
+if ! type module >/dev/null 2>&1; then source /etc/profile; fi
+cd "${PBS_O_WORKDIR:?Submit from the packaged code directory}"
+source ./setup_cx3.sh
+load_benchmark_environment check
+set -u
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
+spec="${HGCAL_JOB_FILE:?Missing job specification}"
+record="${spec}.job-${PBS_JOBID:?}.log"
+exec > >(tee "$record") 2>&1
+date -u
+printf 'Job %s; specification %s\n' "$PBS_JOBID" "$spec"
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+"$benchmark_python" -u next_experiment_jobs.py execute "$spec"
+date -u

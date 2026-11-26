@@ -1,0 +1,3 @@
+# Installed in a project-local venv only if the loaded module fails preflight.
+numpy==1.26.4
+scipy==1.11.4

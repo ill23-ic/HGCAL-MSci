@@ -1,5 +1,11 @@
 # First CLUEEEE baseline on Imperial RCS
 
+**8 November hard-CLUE pilot:** [pilot/README.md](pilot/README.md) provides the
+separate LC → geometry-aware Transformer → unnormalised R³ → established hard
+CLUEstering runner, dataset audit, frozen split and PBS commands. It does not invoke
+the original training route below. See [pilot/REPORT.md](pilot/REPORT.md) for the
+measured local smoke outcome and remaining HPC/physics limits.
+
 This folder runs the supplied transformer and differentiable CLUE without changing
 either model module. Original CLUEEEE files and data remain untouched. Nothing in
 `local/` is intended for GitHub. No remote submission is performed automatically.

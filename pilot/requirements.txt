@@ -1,0 +1,4 @@
+# Use the cluster's CUDA PyTorch module via --system-site-packages; do not pip-replace it.
+# NumPy 1.x is required for the documented PyTorch 2.1.2 module's NumPy bridge.
+numpy==1.26.4
+CLUEstering==2.14.0

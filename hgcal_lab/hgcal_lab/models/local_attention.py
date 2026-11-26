@@ -46,9 +46,11 @@ class LocalAttentionBlock(nn.Module):
 
 class LocalAttentionEncoder(nn.Module):
     def __init__(self, in_dim: int = 4, hidden: int = 64, layers: int = 3, heads: int = 4, k: int = 16,
-                 head_dim: int = 32, embedding_dim: int = 16, dropout: float = 0.1):
+                 head_dim: int = 32, embedding_dim: int = 16, dropout: float = 0.1,
+                 normalize_output: bool = True):
         super().__init__()
         self.k = k
+        self.normalize_output = normalize_output
         self.encoder = nn.Sequential(nn.Linear(in_dim, hidden), nn.ELU(), nn.Linear(hidden, hidden), nn.ELU())
         self.blocks = nn.ModuleList([LocalAttentionBlock(hidden, heads, dropout) for _ in range(layers)])
         self.head = nn.Sequential(nn.Linear(hidden, head_dim), nn.ELU(), nn.Dropout(dropout))
@@ -59,4 +61,5 @@ class LocalAttentionEncoder(nn.Module):
         h = self.encoder(features)
         for block in self.blocks:
             h = block(h, graph_xyz, nbr)
-        return F.normalize(self.out(self.head(h)), dim=1)
+        z = self.out(self.head(h))
+        return F.normalize(z, dim=1) if self.normalize_output else z
