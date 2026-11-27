@@ -10,17 +10,17 @@ Transformer and DynamicEdgeConv research, with the inherited Devin work kept sep
 ## Current experiments
 
 The main workflow is [`current/attention_edgeconv_benchmark/`](current/attention_edgeconv_benchmark/).
-Read [COMPLETE_RUNS.md](current/attention_edgeconv_benchmark/COMPLETE_RUNS.md) for the current
+Read [COMPLETE_RUNS.md](current/attention_edgeconv_benchmark/docs/COMPLETE_RUNS.md) for the current
 experiment menus, resume rules and resource pilot, and
-[RUN_IMPLEMENTATION_AUDIT.md](current/attention_edgeconv_benchmark/RUN_IMPLEMENTATION_AUDIT.md)
+[RUN_IMPLEMENTATION_AUDIT.md](current/attention_edgeconv_benchmark/docs/RUN_IMPLEMENTATION_AUDIT.md)
 for implementation and verification limits.
 
 From the repository root, using an existing environment:
 
 ```bash
 cd current/attention_edgeconv_benchmark
-python next_experiments.py --help
-python -m unittest discover -s . -p 'test_*.py'
+python run.py experiments --help
+python run.py test -v
 ```
 
 The benchmark is self-contained. The older [raw baseline](current/baseline/README.md)
@@ -41,7 +41,9 @@ Those utilities include later fixes, including the pilot's optional unnormalised
 Git history retains the original paths; commit `3e64c5e` is the complete pre-cleanup layout.
 
 The move map and pre-edit file hashes are in [current/REORGANISATION.csv](current/REORGANISATION.csv).
-Historical report contents and benchmark source bytes are preserved. Source manifests
+Historical report contents are preserved. The benchmark's later internal cleanup is
+recorded in [its own path map](current/attention_edgeconv_benchmark/docs/REORGANISATION.csv);
+its six pinned core source files remain unchanged. Source manifests
 from older runs remain descriptions of their original checkout, not this reorganised tree.
 
 Existing `local/`, `.venv/`, data, checkpoints and results remain at their existing

@@ -12,5 +12,7 @@
   `current/REORGANISATION.csv` for the 27 November 2026 path map.
 
 Run benchmark checks with the existing interpreter, without installing packages:
-`python -m unittest discover -s current/attention_edgeconv_benchmark -p 'test_*.py'`.
+`python current/attention_edgeconv_benchmark/run.py test -v`.
+Inside the benchmark, runtime source is in `src/`, plans in `configs/`, tests in
+`tests/`, PBS helpers in `scripts/hpc/` and guides in `docs/`.
 Follow the parent workspace's project-management reporting requirements.

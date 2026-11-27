@@ -1,0 +1,32 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -N hgcal_mixer
+#PBS -l select=1:ncpus=4:mem=24gb:ngpus=1
+#PBS -l walltime=12:00:00
+#PBS -j oe
+
+set -eo pipefail
+if ! type module >/dev/null 2>&1; then
+    source /etc/profile
+fi
+set -u
+cd "${PBS_O_WORKDIR:?Submit from the benchmark directory}"
+data_dir="${HGCAL_DATA_DIR:-/rds/general/user/ill23/home/HGCAL/CLUEEEE/closeby_layer_clusters}"
+output_root="$PWD/results/${PBS_JOBID:?PBS_JOBID was not set}"
+mkdir -p "$PWD/results"
+mkdir "$output_root"
+exec > >(tee "$output_root/job.log") 2>&1
+
+echo "PBS job $PBS_JOBID on $(hostname) at $(date -u)"
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
+source ./scripts/hpc/setup_cx3.sh
+load_benchmark_environment check
+module list
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+command=("$benchmark_python" -u run.py benchmark run)
+if [[ -n "${HGCAL_ARGS:-}" ]]; then
+    read -r -a extra <<< "$HGCAL_ARGS"
+    command+=("${extra[@]}")
+fi
+exec "${command[@]}" --mode "${HGCAL_MODE:-smoke}" \
+    --data-dir "$data_dir" --output-root "$output_root" --device cuda --cpu-threads 4
