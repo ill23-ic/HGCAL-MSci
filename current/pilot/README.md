@@ -96,15 +96,17 @@ would need verified upstream event independence and a genuinely unused test samp
 
 ## Transfer from this Mac
 
-Only transfer the new runner and its independently authored dependencies. The target
-uses the previously documented personal RCS account; authenticate interactively.
+The commands below record the earlier transfer workflow with updated source paths.
+Do not run them over an existing HPC working tree as part of this cleanup. For a new
+deployment, use a separate checkout and verify remote paths first. No remote transfer
+or environment setup was performed during the reorganisation.
 
 ```bash
 cd '/Users/tinlokisaaclai/Documents/ChatGPT/Master Project/HGCAL-MSci'
 HPC_HOST=ill23@login.cx3.hpc.imperial.ac.uk
 ssh "$HPC_HOST" 'mkdir -p "$HOME/HGCAL/HGCAL-MSci/local/pilot-data"'
-rsync -av --exclude='__pycache__/' --relative ./run_pilot.py ./pilot ./hgcal_lab/hgcal_lab/__init__.py \
-  ./hgcal_lab/hgcal_lab/models ./hgcal_lab/hgcal_lab/data \
+rsync -av --exclude='__pycache__/' --relative ./current/run_pilot.py ./current/pilot ./devin/hgcal_lab/hgcal_lab/__init__.py \
+  ./devin/hgcal_lab/hgcal_lab/models ./devin/hgcal_lab/hgcal_lab/data \
   "$HPC_HOST:HGCAL/HGCAL-MSci/"
 rsync -av local/pilot-data/ "$HPC_HOST:HGCAL/HGCAL-MSci/local/pilot-data/"
 ssh "$HPC_HOST"
@@ -134,8 +136,8 @@ not freshly verified. Override `HGCAL_MODULE` if the account's available module 
 cd "$HOME/HGCAL/HGCAL-MSci"
 command -v qsub
 test -f "$HOME/HGCAL/CLUEEEE/closeby_layer_clusters/n2_delta10/chunk00/nano_v3_lc_all.jsonl.gz"
-bash pilot/setup_rcs.sh
-SMOKE_JOB=$(qsub -l walltime=00:15:00 -v HGCAL_MODE=smoke pilot/submit.pbs)
+bash current/pilot/setup_rcs.sh
+SMOKE_JOB=$(qsub -l walltime=00:15:00 -v HGCAL_MODE=smoke current/pilot/submit.pbs)
 echo "$SMOKE_JOB"
 qstat -u "$USER"
 ```
@@ -164,7 +166,7 @@ created output directory or checkpoint alone does not establish success.
 Then submit the bounded pilot, which requests one GPU for at most one hour:
 
 ```bash
-qsub -v HGCAL_MODE=pilot pilot/submit.pbs
+qsub -v HGCAL_MODE=pilot current/pilot/submit.pbs
 ```
 
 Do not submit both until smoke is complete. PBS enforces walltime; a killed job
@@ -178,7 +180,7 @@ through training on a login node (omit this when using the supplied manifests):
 qsub -I -l select=1:ncpus=1:mem=4gb -l walltime=00:15:00
 cd "$HOME/HGCAL/HGCAL-MSci"
 module load PyTorch/2.1.2-foss-2023a-CUDA-12.1.1
-local/pilot-venv/bin/python run_pilot.py prepare \
+local/pilot-venv/bin/python current/run_pilot.py prepare \
   --data "$HOME/HGCAL/CLUEEEE/closeby_layer_clusters" --output local/pilot-data
 ```
 
@@ -190,11 +192,11 @@ Use a fresh output directory for every run:
 
 ```bash
 cd '/Users/tinlokisaaclai/Documents/ChatGPT/Master Project/HGCAL-MSci'
-MPLCONFIGDIR="$PWD/local/mpl-cache" .venv/bin/python run_pilot.py train \
+MPLCONFIGDIR="$PWD/local/mpl-cache" .venv/bin/python current/run_pilot.py train \
   --data '/Users/tinlokisaaclai/Library/CloudStorage/OneDrive-ImperialCollegeLondon/HGCAL/CLUEEEE/closeby_layer_clusters' \
   --prepared local/pilot-data --output local/hardpilot-cpu-repeat \
   --device cpu --epochs 2 --train-events 8 --val-events 4 --max-nodes 256
-.venv/bin/python -m pytest -q pilot/test_pilot.py hgcal_lab/tests/test_models_losses.py
+.venv/bin/python -m pytest -q current/pilot/test_pilot.py devin/hgcal_lab/tests/test_models_losses.py
 ```
 
 Every run records configuration, versions, source hashes, Git state, dataset hashes,

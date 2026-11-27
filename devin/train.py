@@ -13,7 +13,7 @@ import platform
 import sys
 import traceback
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def write_json(path, value):

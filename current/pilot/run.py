@@ -30,7 +30,7 @@ from hgcal_lab.data.manifest import (SelectionManifest, apply_selection, build_s
                                      sha256_file, SplitManifest)
 from hgcal_lab.models.local_attention import LocalAttentionEncoder
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = [f"n{n}_delta10" for n in range(2, 6)]
 PREPROCESSING = "centred xyz/[20,20,50],log1p(E)/2; kNN xyz/[10,10,30]; unnormalised R3; raw E CLUE weights"
 
@@ -242,9 +242,9 @@ def train(args):
     if args.device == "cuda":
         torch.cuda.manual_seed_all(args.seed)
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
-    tracked_sources = [ROOT / "run_pilot.py", *sorted((ROOT / "pilot").glob("*.py")),
-                       *sorted((ROOT / "hgcal_lab/hgcal_lab/models").glob("*.py")),
-                       *sorted((ROOT / "hgcal_lab/hgcal_lab/data").glob("*.py"))]
+    tracked_sources = [ROOT / "current/run_pilot.py", *sorted((ROOT / "current/pilot").glob("*.py")),
+                       *sorted((ROOT / "devin/hgcal_lab/hgcal_lab/models").glob("*.py")),
+                       *sorted((ROOT / "devin/hgcal_lab/hgcal_lab/data").glob("*.py"))]
     metadata = {"status": "started", "utc": datetime.now(timezone.utc).isoformat(), "config": config,
                 "git_head": git("rev-parse", "HEAD"), "git_status": git("status", "--porcelain"),
                 "source_hashes": {str(p.relative_to(ROOT)): sha256_file(p) for p in tracked_sources},

@@ -19,7 +19,7 @@ from .display import draw
 from .external import PIN, compatible_clue, git, load
 from .schema import associations, require, validate_file
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 PREPROCESSING = "CaloEmbed raw xyz [cm]; original LC energy [GeV]; all compact HDF5 LC rows"
 
 
@@ -171,8 +171,8 @@ def run(args):
         frame["data_kind"] = kind
         frame.to_parquet(p, index=False)
     split.verify(data)  # Detect source changes during execution.
-    source_paths = [ROOT / "run_baseline.py", *sorted((ROOT / "baseline").glob("*.py")),
-                    *[ROOT / "hgcal_lab/hgcal_lab" / p for p in ("data/manifest.py", "data/contract.py", "eval/predictions.py")]]
+    source_paths = [ROOT / "current/run_baseline.py", *sorted((ROOT / "current/baseline").glob("*.py")),
+                    *[ROOT / "devin/hgcal_lab/hgcal_lab" / p for p in ("data/manifest.py", "data/contract.py", "eval/predictions.py")]]
     import CLUEstering
     native = Path(CLUEstering.__file__).parent / "lib"
     manifest = {"status": "complete", "data_kind": kind, "n_events": len(store),

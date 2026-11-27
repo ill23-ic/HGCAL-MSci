@@ -12,7 +12,7 @@ Python 3.11, a C++20-capable compiler, Boost >=1.75, and the pinned Python depen
 git clone https://github.com/mmarriot/CaloEmbed.git ../external/CaloEmbed
 git -C ../external/CaloEmbed checkout e4eeb293a71e35a403884183c32b0d2e194581d4
 python3.11 -m venv .venv
-.venv/bin/python -m pip install -r baseline/requirements.txt
+.venv/bin/python -m pip install -r current/baseline/requirements.txt
 ```
 
 On this arm64 Mac, Apple's Clang 14 and Conda's existing Boost 1.73 are too old. A local build prefix avoids changing system packages:
@@ -29,7 +29,7 @@ CXXFLAGS='-D_LIBCPP_DISABLE_AVAILABILITY' \
   --config-settings="cmake.define.CMAKE_MODULE_LINKER_FLAGS=-L\"$PWD/.clue-build/lib\"" \
   --config-settings="cmake.define.CMAKE_INSTALL_RPATH=$PWD/.clue-build/lib" \
   --config-settings=cmake.define.CLUE_NATIVE_ARCH=OFF
-.venv/bin/python -m pip install -r baseline/requirements.txt
+.venv/bin/python -m pip install -r current/baseline/requirements.txt
 # CMake's installed rpath invalidates the build-time ad-hoc signature on arm64.
 for lib in .venv/lib/python3.11/site-packages/CLUEstering/lib/*.so; do
   codesign --force --sign - "$lib"
@@ -47,7 +47,7 @@ The availability define follows [Conda's documented guidance for its own modern 
 After setup, for an approved real HDF5 directory:
 
 ```bash
-.venv/bin/python run_baseline.py --data /approved/path/to/hdf5 \
+.venv/bin/python current/run_baseline.py --data /approved/path/to/hdf5 \
   --output local/raw-real-100 --max-events 100 --backend 'cpu serial' \
   --verify-reference
 ```
@@ -58,7 +58,7 @@ With no real dataset, the complete synthetic correctness experiment is:
 
 ```bash
 .venv/bin/python -m baseline.fixtures local/synthetic-input
-.venv/bin/python run_baseline.py --data local/synthetic-input \
+.venv/bin/python current/run_baseline.py --data local/synthetic-input \
   --output local/synthetic-baseline --synthetic --max-events 4 --verify-reference
 ```
 
@@ -95,10 +95,10 @@ Hand example: three LCs with energies `[2,1,1]`, CP0 fractions `[.6,1,1]`, CP1 f
 `summary.json`, `objects.parquet`, `efficiency.parquet`, `events.parquet` retain upstream metrics. The tables add input keys/hashes and a data-kind label. `files.json`, `selection.jsonl`, `config.yaml`, `reproducibility.json`, `predictions/`, `truth/`, `event_*.png`, and optional `upstream_reference/` and `reference_comparison.json` make the run reviewable. Completion is indicated only by `reproducibility.json` with `status=complete`; incomplete outputs are not successful experiments. The manifest records both code commit and source hashes so an uncommitted adapter is not misrepresented as committed code.
 
 ```bash
-.venv/bin/python -m pytest -q baseline/tests
-PYTHONPATH=hgcal_lab:hgcal_eval .venv/bin/python -m pytest -q \
-  hgcal_lab/tests/test_manifest.py hgcal_lab/tests/test_predictions_compare.py \
-  hgcal_eval/tests/test_metrics.py
+.venv/bin/python -m pytest -q current/baseline/tests
+PYTHONPATH=devin/hgcal_lab:devin/hgcal_eval .venv/bin/python -m pytest -q \
+  devin/hgcal_lab/tests/test_manifest.py devin/hgcal_lab/tests/test_predictions_compare.py \
+  devin/hgcal_eval/tests/test_metrics.py
 PYTHONPATH=../external/CaloEmbed .venv/bin/python -m pytest -q \
   ../external/CaloEmbed/tests/test_physics.py \
   ../external/CaloEmbed/tests/test_preprocessing.py -m 'not integration'

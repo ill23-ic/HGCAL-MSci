@@ -15,7 +15,7 @@ PYTHON_BIN="${HGCAL_PYTHON:-$PWD/local/venv/bin/python}"
 export PYTHONUNBUFFERED=1 OMP_NUM_THREADS=4
 RUN="local/runs/lab_$(date -u +%Y%m%dT%H%M%SZ)"
 echo "Job ${PBS_JOBID:-?} $(date -u) host $(hostname) gpu: $(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null || echo none)"
-"$PYTHON_BIN" hgcal_lab/run_rcs.py --data-dir "${HGCAL_DATA_DIR:-$HOME/HGCAL/CLUEEEE/closeby_layer_clusters}" --run-dir "$RUN" \
+"$PYTHON_BIN" devin/hgcal_lab/run_rcs.py --data-dir "${HGCAL_DATA_DIR:-$HOME/HGCAL/CLUEEEE/closeby_layer_clusters}" --run-dir "$RUN" \
   --device "${HGCAL_DEVICE:-cuda}" \
   --epochs "${HGCAL_LAB_EPOCHS:-30}" --max-nodes "${HGCAL_LAB_MAXNODES:-0}" --routes "${HGCAL_LAB_ROUTES:-g0,dec,dec_static,attention,dec_oc}" \
   ${HGCAL_LAB_EXTRA:-}

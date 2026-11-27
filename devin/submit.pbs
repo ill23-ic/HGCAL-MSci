@@ -39,4 +39,4 @@ if [[ -n "${HGCAL_RUN_DIR:-}" ]]; then
 fi
 echo "Job ${PBS_JOBID:-unknown}: $(date -u); host $(hostname)"
 echo "Python: $PYTHON_BIN; mode: ${HGCAL_MODE:-trial}"
-"$PYTHON_BIN" -u train.py "${args[@]}"
+"$PYTHON_BIN" -u devin/train.py "${args[@]}"

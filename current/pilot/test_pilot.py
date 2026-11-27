@@ -2,7 +2,8 @@
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hgcal_lab"))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]),
+                str(Path(__file__).resolve().parents[2] / "devin/hgcal_lab")]
 
 import numpy as np
 import pytest

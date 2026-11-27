@@ -9,7 +9,7 @@ VENV_DIR="$PWD/local/pilot-venv"
 mkdir -p local
 python -m venv --system-site-packages "$VENV_DIR"
 # No compiler invocation on the login node. Linux wheels need glibc >= 2.34.
-"$VENV_DIR/bin/python" -m pip install --only-binary=:all: -r pilot/requirements.txt
+"$VENV_DIR/bin/python" -m pip install --only-binary=:all: -r current/pilot/requirements.txt
 export MPLCONFIGDIR="$PWD/local/pilot-mpl-cache"
 "$VENV_DIR/bin/python" - <<'PY'
 import importlib.metadata as m

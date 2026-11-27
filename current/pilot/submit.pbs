@@ -21,5 +21,5 @@ esac
 RUN_DIR="${HGCAL_RUN_DIR:-$PWD/local/hardpilot-${HGCAL_MODE:-smoke}-${PBS_JOBID}}"
 echo "UTC: $(date -u); host: $(hostname); PBS job: $PBS_JOBID"
 module list
-"$PYTHON_BIN" -u run_pilot.py train --data "$DATA_DIR" --prepared "$PREPARED_DIR" \
+"$PYTHON_BIN" -u current/run_pilot.py train --data "$DATA_DIR" --prepared "$PREPARED_DIR" \
   --output "$RUN_DIR" --device cuda --threads 4 "${args[@]}"
