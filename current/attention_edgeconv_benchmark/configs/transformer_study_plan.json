@@ -1,0 +1,47 @@
+{
+  "study": "transformer_schedule_2026-11-23",
+  "source_run": "results/3048859.pbs-8/full-20261121T235345Z-840060f5",
+  "manifest_sha256": "bfa7a8e3554d45ef24fe7f7b5570c5e9a462aa89b2d7098e06f2755933a0b29b",
+  "baseline": {
+    "lc_cap": 0,
+    "train.epochs": 100,
+    "train.seed": 42,
+    "train.batch_size": 8,
+    "train.lr": 0.0003,
+    "train.weight_decay": 0.01,
+    "train.warmup": 0.05,
+    "train.grad_clip": 1.0,
+    "train.temperature": 0.1,
+    "train.bf16": false,
+    "models.transformer.width": 128,
+    "models.transformer.layers": 3,
+    "models.transformer.heads": 8,
+    "models.transformer.output_dim": 3,
+    "models.transformer.dropout": 0.0,
+    "models.transformer.geometry_bias": false
+  },
+  "core_sha256": {
+    "train.py": "c7edaf31fd82f0deadb4e5eb6c94348abba96fc8a66db66d5a4cee57ebdb80bf",
+    "models.py": "2734aa5d244797f1347d9c07a8fe875fc3f465f8c51ce2ec27681abfdd04d508",
+    "evaluate.py": "3899dc5b24aa2c4493348c766a48f04b8fb8890d728847df5c1adf9a7ebc3adb",
+    "metrics.py": "2a5b29f97e913c6c080cecb6007d42d968350a21ff733ed3fe8b6012328f7651",
+    "data.py": "40480af9f5185f0f2a2685048eb1a84f8890c137b75ee2f4c296460f2d10f259",
+    "io_utils.py": "0757a86e225d5dfffd64ba22c5489e7e62dc192b2b8c4142c4d6a8b3a0866701"
+  },
+  "pair_seed": 42,
+  "monitor_events": 256,
+  "monitor_every": 10,
+  "diagnostic_every_updates": 100,
+  "minimum_ari_gain": 0.005,
+  "minimum_efficiency_gain": 0.01,
+  "maximum_purity_loss": 0.01,
+  "replay_loss_atol": 0.0001,
+  "replay_loss_rtol": 0.00001,
+  "replay_lr_atol": 1e-15,
+  "runs": {
+    "control": {"schedule": "original_cosine", "start_epoch": 60, "end_epoch": 65},
+    "hold1e4": {"schedule": "hold_then_decay", "start_epoch": 60, "hold_lr": 0.0001, "cooldown_epoch": 90, "end_epoch": 100},
+    "hold3e5": {"schedule": "hold_then_decay", "start_epoch": 60, "hold_lr": 0.00003, "cooldown_epoch": 90, "end_epoch": 100},
+    "extend150": {"schedule": "hold_then_decay", "start_epoch": 90, "cooldown_epoch": 140, "end_epoch": 150, "requires_parent_branch": true}
+  }
+}

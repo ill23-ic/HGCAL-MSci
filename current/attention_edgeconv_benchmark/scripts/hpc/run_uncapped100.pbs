@@ -1,0 +1,28 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -N hgu100
+#PBS -l select=1:ncpus=4:mem=24gb:ngpus=1
+#PBS -l walltime=24:00:00
+#PBS -j oe
+
+set -eo pipefail
+if ! type module >/dev/null 2>&1; then
+    source /etc/profile
+fi
+set -u
+cd "${PBS_O_WORKDIR:?Submit from the benchmark directory}"
+data_dir="${HGCAL_DATA_DIR:-/rds/general/user/ill23/home/HGCAL/CLUEEEE/closeby_layer_clusters}"
+output_root="$PWD/results/${PBS_JOBID:?PBS_JOBID was not set}"
+mkdir -p "$PWD/results"
+mkdir "$output_root"
+exec > >(tee "$output_root/job.log") 2>&1
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
+source ./scripts/hpc/setup_cx3.sh
+load_benchmark_environment check
+module list
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+command=("$benchmark_python" -u run.py uncapped --data-dir "$data_dir" --output-root "$output_root")
+if [[ "${HGCAL_UNCAPPED_PILOT_ONLY:-0}" == 1 ]]; then
+    command+=(--pilot-only)
+fi
+exec "${command[@]}"
