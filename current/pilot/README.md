@@ -105,8 +105,8 @@ or environment setup was performed during the reorganisation.
 cd '/Users/tinlokisaaclai/Documents/ChatGPT/Master Project/HGCAL-MSci'
 HPC_HOST=ill23@login.cx3.hpc.imperial.ac.uk
 ssh "$HPC_HOST" 'mkdir -p "$HOME/HGCAL/HGCAL-MSci/local/pilot-data"'
-rsync -av --exclude='__pycache__/' --relative ./current/run_pilot.py ./current/pilot ./devin/hgcal_lab/hgcal_lab/__init__.py \
-  ./devin/hgcal_lab/hgcal_lab/models ./devin/hgcal_lab/hgcal_lab/data \
+rsync -av --exclude='__pycache__/' --relative ./current/run_pilot.py ./current/pilot ./current/hgcal_lab/hgcal_lab/__init__.py \
+  ./current/hgcal_lab/hgcal_lab/models ./current/hgcal_lab/hgcal_lab/data \
   "$HPC_HOST:HGCAL/HGCAL-MSci/"
 rsync -av local/pilot-data/ "$HPC_HOST:HGCAL/HGCAL-MSci/local/pilot-data/"
 ssh "$HPC_HOST"
@@ -196,7 +196,7 @@ MPLCONFIGDIR="$PWD/local/mpl-cache" .venv/bin/python current/run_pilot.py train 
   --data '/Users/tinlokisaaclai/Library/CloudStorage/OneDrive-ImperialCollegeLondon/HGCAL/CLUEEEE/closeby_layer_clusters' \
   --prepared local/pilot-data --output local/hardpilot-cpu-repeat \
   --device cpu --epochs 2 --train-events 8 --val-events 4 --max-nodes 256
-.venv/bin/python -m pytest -q current/pilot/test_pilot.py devin/hgcal_lab/tests/test_models_losses.py
+.venv/bin/python -m pytest -q current/pilot/test_pilot.py current/hgcal_lab/tests/test_models_losses.py
 ```
 
 Every run records configuration, versions, source hashes, Git state, dataset hashes,

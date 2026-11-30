@@ -1,0 +1,178 @@
+"""Fixture end-to-end checks; native CLUE remains a separate preflight requirement."""
+import contextlib
+from dataclasses import asdict
+import gzip
+import io
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import torch
+
+import four_model_runs as fm
+from max_geo_adapter import MaxEncoder, CompatibleRMSNorm, to_dense_batch, feature_tensor
+from data import scan_dataset, split_files
+from evaluate import EvalConfig
+from io_utils import write_json, sha256
+from train import TrainConfig
+from models import ModelConfig
+from test_benchmark import make_fixture
+
+UPSTREAM=Path(os.environ.get('HGCAL_TEST_CALOEMBED',str(Path(__file__).resolve().parents[4]/'external/CaloEmbed')))
+
+
+def cluster(points,energy,parameters):
+    # Deterministic stand-in for orchestration tests, not CLUE validation.
+    return np.where(points[:,0]<np.median(points[:,0]),0,1)
+
+
+class FourModelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls): torch.set_num_threads(1)
+
+    def test_rmsnorm_and_dense_batch(self):
+        x=torch.randn(3,7,8,requires_grad=True)
+        native=torch.nn.RMSNorm(8);compat=CompatibleRMSNorm(8)
+        torch.testing.assert_close(native(x),compat(x),rtol=1e-6,atol=1e-6)
+        packed=torch.randn(5,4,requires_grad=True)
+        dense,mask=to_dense_batch(packed,torch.tensor([0,0,1,1,1]))
+        torch.testing.assert_close(dense[mask],packed)
+        dense.sum().backward();torch.testing.assert_close(packed.grad,torch.ones_like(packed))
+        features=torch.tensor([[[1.,2.,1.,.7]]])
+        seven=feature_tensor(features,'recipe')
+        self.assertEqual(seven.shape[-1],7)
+        self.assertAlmostEqual(float(seven[0,0,2]),.75)
+
+    @unittest.skipUnless(UPSTREAM.exists(),'Pinned upstream checkout not included in source-only releases')
+    def test_actual_upstream_forward_masking_and_gradients(self):
+        spec=dict(name='geo_transformer',in_dim=4,hidden_dim=16,num_layers=2,n_heads=4,
+            out_dim=3,geom_idx=[0,1,2],bias_hidden=8,bias_chunk=2,ffn_mult=2,drop_path=0.)
+        model=MaxEncoder(UPSTREAM,'matched',spec)
+        x=torch.randn(2,5,4);padding=torch.tensor([[False]*5,[False,False,False,True,True]])
+        model.eval();dense=model(x,padding)
+        single=model(x[1:2,:3],torch.zeros((1,3),dtype=torch.bool))
+        torch.testing.assert_close(dense[1,:3],single[0],atol=1e-6,rtol=1e-5)
+        self.assertTrue((dense[padding]==0).all())
+        dense.square().mean().backward()
+        self.assertTrue(all(p.grad is None or torch.isfinite(p.grad).all() for p in model.parameters()))
+        with patch.object(torch.nn,'RMSNorm',None):
+            fallback=MaxEncoder(UPSTREAM,'matched',spec)
+        fallback.load_state_dict(model.state_dict());fallback.eval()
+        torch.testing.assert_close(fallback(x,padding),dense,atol=1e-6,rtol=1e-5)
+
+    def test_grid_outlier_metrics_and_invalid_parameters(self):
+        for raw in (False,True):
+            grid=fm.default_grid(raw);fm.validate_grid(grid);self.assertEqual(len(grid),17)
+        grid=fm.default_grid(True);grid[0]['dc']=-1
+        with self.assertRaises(ValueError): fm.validate_grid(grid)
+        from metrics import event_metrics
+        result=event_metrics(np.array([-1,-1]),np.array([0,0]),np.ones(2),.7,.5)
+        self.assertEqual(result['reco_all'],0);self.assertEqual(result['matched_showers'],0)
+
+    def fixture(self,root):
+        data=root/'data';make_fixture(data)
+        _,manifest=scan_dataset(data,0,42,{'train':None,'val':None,'test':None})
+        config=dict(lc_cap=0,mode='full',train=asdict(TrainConfig(epochs=2,batch_size=8,microbatch_size=8)),
+            evaluation=asdict(EvalConfig()),models={k:asdict(ModelConfig(k,dropout=0.)) for k in ('transformer','edgeconv')},
+            loss=dict(name='supervised_infonce',temperature=.1,precision='float32'))
+        source=root/'reference';source.mkdir();write_json(source/'config.json',config)
+        write_json(source/'manifest.json.gz',manifest,compressed=True)
+        digest=sha256(source/'manifest.json.gz')
+        # Poison test after manifest capture: runtime must not open the test payload.
+        for file in manifest['file_splits']['test']:
+            (data/file).write_bytes(b'NOT A GZIP TEST PAYLOAD')
+        return source,config,manifest,digest,data
+
+    def execute(self,command,variant='matched',controls=False,pilot=False):
+        with tempfile.TemporaryDirectory() as temp,contextlib.redirect_stdout(io.StringIO()):
+            root=Path(temp);source,config,manifest,digest,data=self.fixture(root)
+            if controls:
+                from train import train_both
+                events=scan_dataset(data,0,42,{'train':None,'val':None})[0]
+                train_both(source,events,config,digest,torch.device('cpu'),lambda:None)
+                (source/'evaluation').mkdir()
+                models={k:fm.load_model(source/k/'best.pt',k,digest,config,torch.device('cpu'))[0] for k in ('transformer','edgeconv')}
+                inferred=fm.infer_events(models,events['val'],8,torch.device('cpu'),False,lambda:None)
+                metrics,_=fm.score_partition('val',manifest['events']['val'],events['val'],inferred,
+                    dict(transformer=.05,edgeconv=.05),fm.EvalConfig(**config['evaluation']),42,source/'evaluation',lambda:None)
+                write_json(source/'evaluation/summary.json',dict(selected_thresholds=dict(transformer=.05,edgeconv=.05),metrics=metrics))
+            args=SimpleNamespace(source_run=source,data_dir=data,output=root/'out',command=command,
+                device='cpu',cpu_threads=1,variant=variant,caloembed=UPSTREAM,grid=None,common_controls=controls,pilot_only=pilot)
+            with patch.object(fm,'reference',return_value=(source,config,manifest,digest)),patch.object(fm,'preflight'),patch.object(fm,'native_clue',side_effect=cluster),patch.object(fm,'tune_clue',side_effect=lambda e,p,g: fm_tune(e,p,g,cluster)):
+                fm.run(args)
+            run=json.loads((args.output/'RUN.json').read_text())
+            if pilot:
+                self.assertEqual(run['status'],'pilot_complete')
+                self.assertTrue((args.output/'PILOT.json').exists())
+                from v3_index import inspect_run
+                with self.assertRaises(ValueError): inspect_run(args.output,digest,manifest['events']['val'])
+                return
+            self.assertEqual(run['status'],'complete');self.assertFalse(run['test_records_opened'])
+            name='pure_clue' if command=='pure' else 'max_geo_'+variant
+            export=json.loads((args.output/name/'EXPORT.json').read_text())
+            self.assertEqual(len(export['files']),len(manifest['events']['val']))
+            for item in export['files']:
+                with np.load(args.output/name/item['file'],allow_pickle=False) as shard:
+                    self.assertEqual(len(shard['reco']),len(shard['truth']))
+                    self.assertEqual(len(shard['truth']),len(item['entry']['selected_indices']))
+                    np.testing.assert_array_equal(shard['selected_indices'],np.arange(len(shard['truth'])))
+                    self.assertIn('physical_xyz',shard)
+                    if command=='max': self.assertIn('average_linkage_reco',shard)
+            from v3_index import inspect_run
+            indexed=inspect_run(args.output,digest,manifest['events']['val'])
+            if controls: self.assertEqual(set(indexed['exports']),{'pure_clue','transformer_clue','edgeconv_clue'})
+            first=args.output/name/export['files'][0]['file']
+            first.write_bytes(b'tampered')
+            with self.assertRaisesRegex(ValueError,'shard changed'): inspect_run(args.output,digest,manifest['events']['val'])
+            if command=='max':
+                state=torch.load(args.output/'max_geo_transformer/best.pt',weights_only=True)
+                model=MaxEncoder(UPSTREAM,variant,run['model_spec']);model.load_state_dict(state['model'])
+                self.assertGreater(state['steps'],0)
+            else: self.assertIsNone(export['metrics']['cosine_roc_auc'])
+
+    def test_pure_full_export_test_isolation(self): self.execute('pure')
+    def test_original_weights_common_clue_controls(self): self.execute('pure',controls=True)
+
+    @unittest.skipUnless(UPSTREAM.exists(),'Pinned upstream checkout required')
+    def test_worst_size_resource_pilot_not_scientific_completion(self): self.execute('max',pilot=True)
+
+    def test_native_api_contract(self):
+        import sys
+        from unittest.mock import MagicMock
+        native=MagicMock();native.backends=['cpu serial']
+        native.clusterer.return_value.cluster_ids=np.array([0,-1])
+        params=fm.default_grid(True)[0]
+        with patch.dict(sys.modules,{'CLUEstering':native}),patch('importlib.metadata.version',return_value='2.14.0'):
+            labels=fm.native_clue(np.ones((2,3)),np.ones(2),params)
+        native.clusterer.assert_called_once_with(params['dc'],params['rhoc'],params['do'],params['dm'])
+        native.clusterer.return_value.choose_metric.assert_called_once_with('weighted_chebyshev',[1.,1.,.1043])
+        np.testing.assert_array_equal(labels,[0,-1])
+
+    @unittest.skipUnless(UPSTREAM.exists(),'Pinned upstream checkout required')
+    def test_matched_actual_training_reload_full_export(self): self.execute('max')
+
+    @unittest.skipUnless(UPSTREAM.exists(),'Pinned upstream checkout required')
+    def test_recipe_actual_margin_training_reload_full_export(self): self.execute('max','recipe')
+
+    def test_archived_replay_detects_metric_drift(self):
+        with tempfile.TemporaryDirectory() as temp,contextlib.redirect_stdout(io.StringIO()):
+            root=Path(temp);source,config,manifest,digest,data=self.fixture(root)
+            events=scan_dataset(data,0,42,{'val':None})[0]['val']
+            raw=[e.features[:,:3] for e in events];labels=[e.labels for e in events]
+            fake=dict(events=0,selected_lcs=0,truth_showers=0,reco_labelled=0,matched_showers=0,
+                mean_event_ari=0.,matching_efficiency=0.,matching_purity=0.,cosine_roc_auc=0.)
+            result=fm.check_archived_replay(events,raw,labels,config,fake)
+            self.assertEqual(result['status'],'mismatch')
+
+    def test_production_reference_manifest_rejection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);(root/'config.json').write_text('{}')
+            with self.assertRaises((KeyError,ValueError)): fm.reference(root,check_runtime=False)
+
+fm_tune=fm.tune_clue
+if __name__=='__main__': unittest.main()

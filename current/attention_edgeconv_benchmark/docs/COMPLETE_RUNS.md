@@ -1,5 +1,9 @@
 # Complete proposed-run delivery
 
+**27 November update:** use [TONIGHT_RUNS.md](TONIGHT_RUNS.md) for the requested
+uncapped epoch/dimension/depth study. It includes depth 5 and a shared 100-epoch
+control. The older generic menus below keep their original capped defaults.
+
 > Paths updated on 27 November 2026. Run commands from the benchmark root
 > (the directory containing `run.py`). For deployment, set `CODE` to a new
 > structured release directory; see [deployment](DEPLOYMENT.md). Scientific

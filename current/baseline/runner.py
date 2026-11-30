@@ -172,7 +172,7 @@ def run(args):
         frame.to_parquet(p, index=False)
     split.verify(data)  # Detect source changes during execution.
     source_paths = [ROOT / "current/run_baseline.py", *sorted((ROOT / "current/baseline").glob("*.py")),
-                    *[ROOT / "devin/hgcal_lab/hgcal_lab" / p for p in ("data/manifest.py", "data/contract.py", "eval/predictions.py")]]
+                    *[ROOT / "current/hgcal_lab/hgcal_lab" / p for p in ("data/manifest.py", "data/contract.py", "eval/predictions.py")]]
     import CLUEstering
     native = Path(CLUEstering.__file__).parent / "lib"
     manifest = {"status": "complete", "data_kind": kind, "n_events": len(store),

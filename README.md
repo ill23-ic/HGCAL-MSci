@@ -25,7 +25,7 @@ python run.py test -v
 
 The benchmark is self-contained. The older [raw baseline](current/baseline/README.md)
 and [hard-CLUE pilot](current/pilot/README.md) still reuse utilities in
-`devin/hgcal_lab/`; their entry points load that dependency explicitly:
+`current/hgcal_lab/`; their entry points load that dependency explicitly:
 
 ```bash
 python current/run_baseline.py --help
@@ -41,6 +41,8 @@ Those utilities include later fixes, including the pilot's optional unnormalised
 Git history retains the original paths; commit `3e64c5e` is the complete pre-cleanup layout.
 
 The move map and pre-edit file hashes are in [current/REORGANISATION.csv](current/REORGANISATION.csv).
+On 30 November 2026 `devin/hgcal_lab/` and `devin/hgcal_eval/` moved to `current/`;
+that CSV keeps their 27 November paths.
 Historical report contents are preserved. The benchmark's later internal cleanup is
 recorded in [its own path map](current/attention_edgeconv_benchmark/docs/REORGANISATION.csv);
 its six pinned core source files remain unchanged. Source manifests

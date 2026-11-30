@@ -7,8 +7,10 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import os
+from datetime import datetime, timezone
 
-from io_utils import write_json
+from io_utils import write_json, sha256
 
 
 def recipes(group):
@@ -76,8 +78,22 @@ def main(argv=None):
         if spec.get('schema') != 1 or not all(isinstance(v, str) for v in spec.get('argv', [])):
             p.error('Invalid job specification')
         # argv list, never shell code. next_experiments refuses existing output paths.
-        subprocess.run([sys.executable, '-u', str(Path(__file__).with_name('next_experiments.py')),
-                        *spec['argv']], check=True)
+        record = {'spec': str(args.spec.resolve()), 'spec_sha256': sha256(args.spec),
+                  'pbs_id': os.environ.get('PBS_JOBID'), 'status': 'running',
+                  'started_utc': datetime.now(timezone.utc).isoformat()}
+        record_path = Path(str(args.spec) + f'.execution-{os.environ.get("PBS_JOBID", "local")}.json')
+        write_json(record_path, record)
+        try:
+            process = subprocess.run([sys.executable, '-u', str(Path(__file__).with_name('next_experiments.py')),
+                            *spec['argv']])
+            record.update(status='completed' if process.returncode == 0 else 'failed', exit_code=process.returncode)
+        finally:
+            record['ended_utc'] = datetime.now(timezone.utc).isoformat()
+            if record['status'] == 'running':
+                record['status'] = 'launcher_error'
+            write_json(record_path, record)
+        if process.returncode:
+            raise SystemExit(process.returncode)
         return
     source, data, output = (v.resolve() for v in (args.source_run, args.data_dir, args.output_root))
     if not (source / 'manifest.json.gz').is_file() or not data.is_dir():

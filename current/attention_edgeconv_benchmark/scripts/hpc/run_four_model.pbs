@@ -1,0 +1,22 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -N hgfour
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1
+#PBS -l walltime=12:00:00
+#PBS -j oe
+# User submits from benchmark root after reviewing live queue and JSON args.
+set -eo pipefail
+cd "${PBS_O_WORKDIR:?Submit from benchmark root}"
+source ./scripts/hpc/setup_cx3.sh
+load_benchmark_environment check
+set -u
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
+[[ ! -f SHA256SUMS ]] || sha256sum --quiet -c SHA256SUMS
+"$benchmark_python" -u - "${HGCAL_FOUR_ARGS:?JSON file containing run.py argument list}" <<'PY'
+import json, subprocess, sys
+from pathlib import Path
+args=json.loads(Path(sys.argv[1]).read_text())
+if not isinstance(args,list) or not args or args[0] not in ('pure-clue','max-geo-clue') or any(not isinstance(a,str) for a in args):
+    raise ValueError('Expected JSON argv list starting pure-clue or max-geo-clue')
+subprocess.run([sys.executable,'-u','run.py',*args],check=True)
+PY

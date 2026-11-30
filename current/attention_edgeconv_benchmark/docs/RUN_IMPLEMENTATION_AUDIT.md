@@ -1,5 +1,10 @@
 # HGCAL proposed-run code audit
 
+**27 November update:** [TONIGHT_RUNS.md](TONIGHT_RUNS.md) supersedes the diagnostic
+and requested-sweep coverage limits below: extension-aware stratified milestone
+diagnostics, all-validation best embeddings, per-epoch GPU peaks and bounded
+uncapped job lanes are now implemented. Older generic menus remain unchanged.
+
 > Paths updated on 27 November 2026. Run commands from the benchmark root
 > (the directory containing `run.py`). For deployment, set `CODE` to a new
 > structured release directory; see [deployment](DEPLOYMENT.md). Scientific
