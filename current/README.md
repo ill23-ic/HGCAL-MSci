@@ -15,7 +15,8 @@ Commands in its guides run from
 remote layout and were not rewritten by the local cleanup.
 
 Baseline/pilot commands run from repository root. Their shared utilities live in
-`../devin/hgcal_lab/` and are imported by the entry-point scripts. Source provenance
+`hgcal_lab/` (with `hgcal_eval/` beside it) and are imported by the entry-point
+scripts. Source provenance
 records include those shared dependencies. Environment and generated-output paths
 remain rooted at repository-root `local/`; no environment was moved or installed.
 

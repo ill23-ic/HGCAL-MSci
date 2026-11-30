@@ -243,8 +243,8 @@ def train(args):
         torch.cuda.manual_seed_all(args.seed)
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
     tracked_sources = [ROOT / "current/run_pilot.py", *sorted((ROOT / "current/pilot").glob("*.py")),
-                       *sorted((ROOT / "devin/hgcal_lab/hgcal_lab/models").glob("*.py")),
-                       *sorted((ROOT / "devin/hgcal_lab/hgcal_lab/data").glob("*.py"))]
+                       *sorted((ROOT / "current/hgcal_lab/hgcal_lab/models").glob("*.py")),
+                       *sorted((ROOT / "current/hgcal_lab/hgcal_lab/data").glob("*.py"))]
     metadata = {"status": "started", "utc": datetime.now(timezone.utc).isoformat(), "config": config,
                 "git_head": git("rev-parse", "HEAD"), "git_status": git("status", "--porcelain"),
                 "source_hashes": {str(p.relative_to(ROOT)): sha256_file(p) for p in tracked_sources},

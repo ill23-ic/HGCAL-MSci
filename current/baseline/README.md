@@ -96,9 +96,9 @@ Hand example: three LCs with energies `[2,1,1]`, CP0 fractions `[.6,1,1]`, CP1 f
 
 ```bash
 .venv/bin/python -m pytest -q current/baseline/tests
-PYTHONPATH=devin/hgcal_lab:devin/hgcal_eval .venv/bin/python -m pytest -q \
-  devin/hgcal_lab/tests/test_manifest.py devin/hgcal_lab/tests/test_predictions_compare.py \
-  devin/hgcal_eval/tests/test_metrics.py
+PYTHONPATH=current/hgcal_lab:current/hgcal_eval .venv/bin/python -m pytest -q \
+  current/hgcal_lab/tests/test_manifest.py current/hgcal_lab/tests/test_predictions_compare.py \
+  current/hgcal_eval/tests/test_metrics.py
 PYTHONPATH=../external/CaloEmbed .venv/bin/python -m pytest -q \
   ../external/CaloEmbed/tests/test_physics.py \
   ../external/CaloEmbed/tests/test_preprocessing.py -m 'not integration'
