@@ -13,6 +13,7 @@ batch orchestration and documentation are separated from executable source.
 | Evaluation and clustering | `evaluate.py`, `metrics.py`, `clue_readout.py`: frozen inference, linkage, CLUE and metric definitions |
 | Controlled extensions | `advanced_experiments.py`, `embedding_objectives.py`: geometry/scheduler variants, objective adapters and resume |
 | Experiment entry points | `benchmark.py`, `next_experiments.py`, `next_experiment_jobs.py`: original run, controlled runs and JSON job plans |
+| Requested uncapped study | `tonight_runs.py`: ranked epoch/dimension/depth plans, pilot and bounded PBS lanes; `run_diagnostics.py`: fixed-event snapshots and geometry |
 | Historical studies | `transformer_study.py`, `summarize_transformer_study.py`, `uncapped100.py`: continuation replay and uncapped study |
 | Analysis and profiling | `latent_diagnostics.py`, `compare_timing.py`, `plot_comparison.py`, `profile_next_run.py` |
 

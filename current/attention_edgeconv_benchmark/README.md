@@ -3,6 +3,8 @@
 Matched Transformer–DynamicEdgeConv training and controlled embedding/readout experiments.
 Start with the [experiment guide](docs/COMPLETE_RUNS.md) for the current run menus and
 [scientific methodology](docs/BENCHMARK.md) for data, loss and metric definitions.
+For the requested uncapped epoch/dimension/depth study, use the
+[27 November audit and launch guide](docs/TONIGHT_RUNS.md).
 
 ## Layout
 
@@ -44,6 +46,7 @@ python run.py test -v
 | `experiments` | Controlled training/resume and frozen average-linkage/CLUE readout |
 | `jobs` | Generate JSON specifications or execute one reviewed specification |
 | `profile` | Bounded resource pilot in an authorised allocation |
+| `tonight` | Uncapped 60/100/150 epochs, dimensions 2–32 and depths 2–6; ranked plans and bounded submission |
 | `study` / `study-summary` | Source-pinned Transformer continuation and reporting |
 | `uncapped` | Uncapped pilot and paired 100-epoch workflow |
 | `timing` / `diagnostics` / `plot` | Timing, latent diagnostics and saved comparison plots |
@@ -73,3 +76,5 @@ The organisation follows the separation of models/losses/evaluation in
 [KingL0ui5/HGCAL](https://github.com/KingL0ui5/HGCAL) and source/configuration/scripts/docs
 in [CaloEmbed](https://github.com/mmarriot/CaloEmbed), reviewed on 27 November 2026.
 No reference source or dependencies were copied into this benchmark.
+
+For pure CLUE and both Max GeoTransformer variants matched to the archived uncapped100 cohort, see [FOUR_MODEL_RUNS.md](docs/FOUR_MODEL_RUNS.md). Commands: `pure-clue`, `max-geo-clue`, `v3-index`.

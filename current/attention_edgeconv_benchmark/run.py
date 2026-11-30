@@ -8,10 +8,14 @@ import unittest
 
 ROOT = Path(__file__).resolve().parent
 COMMANDS = {
+    "pure-clue": ("src/run_pure_clue.py", "Frozen uncapped pure CLUE and common-readout controls"),
+    "max-geo-clue": ("src/run_max_geo_clue.py", "Matched or recipe-style Max model training and V3 export"),
+    "v3-index": ("src/v3_index.py", "Validate completed four-family comparison payloads"),
     "benchmark": ("src/benchmark.py", "Original paired training and checkpoint evaluation"),
     "experiments": ("src/next_experiments.py", "Controlled training, resume and frozen readout"),
     "jobs": ("src/next_experiment_jobs.py", "Generate or execute one experiment specification"),
     "profile": ("src/profile_next_run.py", "Bounded resource pilot in an authorised allocation"),
+    "tonight": ("src/tonight_runs.py", "Ranked uncapped epoch/dimension/depth study with bounded job lanes"),
     "study": ("src/transformer_study.py", "Pinned-source Transformer continuation study"),
     "study-summary": ("src/summarize_transformer_study.py", "Summarise continuation results"),
     "uncapped": ("src/uncapped100.py", "Uncapped memory pilot and paired training"),

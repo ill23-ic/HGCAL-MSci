@@ -30,11 +30,12 @@ from latent_diagnostics import selected_sample
 from metrics import build_linkage, cut_tree, event_metrics, normalize, partition_scores, summarize, sample_pairs, roc_auc
 from models import ModelConfig
 from train import TrainConfig, TrainingInterrupted
+from run_diagnostics import diagnostic_indices, snapshot
 
 HERE = Path(__file__).resolve().parent
 CORE = ('train.py', 'models.py', 'data.py', 'evaluate.py', 'metrics.py', 'io_utils.py',
         'benchmark.py', 'latent_diagnostics.py', 'clue_readout.py', 'next_experiments.py',
-        'advanced_experiments.py', 'embedding_objectives.py')
+        'advanced_experiments.py', 'embedding_objectives.py', 'run_diagnostics.py')
 
 
 def provenance():
@@ -72,12 +73,33 @@ def infer_units(model, events, batch_size, device, check_stop, normalized=True):
 
 
 def score_average(model, kind, events, entries, evaluation, pair_seed, device,
-                  batch_size, output, check_stop):
-    units = infer_units(model, events, batch_size, device, check_stop)
+                  batch_size, output, check_stop, cache_context=None):
+    units = infer_units(model, events, batch_size, device, check_stop, normalized=cache_context is None)
+    cache_records = []
+    if cache_context is not None:
+        cache = output.parent / kind / 'validation_embeddings'
+        cache.mkdir(exist_ok=False)
+        for i, (event, entry) in enumerate(zip(events, entries)):
+            check_stop()
+            path = cache / f'event_{i:05d}.npz'
+            # Reuse the full-validation evaluation inference; no extra GPU pass.
+            np.savez_compressed(path, raw=units[i], features=event.features, energy=event.energy,
+                truth=event.labels, selected_indices=np.asarray(entry['selected_indices']),
+                event_id=np.asarray(event.event_id))
+            cache_records.append(dict(file=path.name,sha256=sha256(path),manifest_val_index=i,
+                event_id=list(event.event_id),record_sha256=entry['record_sha256']))
+            units[i] = normalize(units[i])
     inferred = [(z, build_linkage(z)) for z in units]
     calibration, reporting = validation_halves(events)
     cutoff, sweep = tune_threshold(subset(events, calibration), subset(inferred, calibration),
                                    evaluation, check_stop)
+    if cache_context is not None:
+        write_json(cache / 'CACHE.json',dict(**cache_context,files=cache_records,
+            calibration_indices=calibration,reporting_indices=reporting,frozen_cosine_cutoff=cutoff,
+            inference_batch_size=batch_size,test_records_opened=False,
+            scope='All development-validation LCs; selected best checkpoint; no test; raw float32 embeddings',
+            features='x/300,y/300,z/300,log1p(E); physical XYZ can be reconstructed from features[:,:3]*300',
+            unit_embeddings='derive from raw with metrics.normalize; not a separate trained projection'))
     write_csv(output / f'{kind}_cutoff_sweep.csv', sweep)
     rows = []
     for name, indices in [('val_calibration', calibration), ('val_reporting', reporting)]:
@@ -107,6 +129,9 @@ def train_experiment(args, check_stop):
               'schedule_policy': policy, 'objective': objective,
               'model_extensions': {kind: {'geometry': geometry if kind == 'transformer' else 'none', 'objective': objective} for kind in args.models},
               'features': ['x/300', 'y/300', 'z/300', 'log1p(E)'],
+              'diagnostics': {'events': args.diagnostic_events, 'epochs': args.diagnostic_epochs,
+                              'best_export': args.diagnostic_events > 0,
+                              'export_all_validation_embeddings': args.export_val_embeddings},
               'evaluation': asdict(EvalConfig()),
               'models': {kind: asdict(ModelConfig(kind, output_dim=args.embedding_dim,
                   layers=args.layers, dropout=0., geometry_bias=geometry == 'xyz' and kind == 'transformer',
@@ -135,6 +160,7 @@ def train_experiment(args, check_stop):
     write_json(path, manifest, compressed=True)
     digest = sha256(path)
     events = {split: objective_events(part, objective) for split,part in events.items()}
+    diagnostics = diagnostic_indices(events['val'], args.diagnostic_events, args.evaluation_seed)
     if not all(any(e.has_positive for e in events[s]) for s in ('train', 'val')):
         raise ValueError('Training and validation both need positive anchors')
     orders = [epoch_order(len(events['train']), tc.seed, epoch) for epoch in range(1, tc.epochs + 1)]
@@ -157,7 +183,22 @@ def train_experiment(args, check_stop):
         for epoch, order in enumerate(orders, 1):
             if epoch<=start_epoch:continue
             if runner.should_stop:break
-            runner.train_epoch(epoch, order, events['train'], events['val'], check_stop)
+            if device.type == 'cuda':
+                torch.cuda.synchronize(device)
+                torch.cuda.reset_peak_memory_stats(device)
+            row = runner.train_epoch(epoch, order, events['train'], events['val'], check_stop)
+            if device.type == 'cuda':
+                torch.cuda.synchronize(device)
+            row.update({'gpu_peak_allocated_bytes': torch.cuda.max_memory_allocated(device) if device.type == 'cuda' else None,
+                        'gpu_peak_reserved_bytes': torch.cuda.max_memory_reserved(device) if device.type == 'cuda' else None})
+            if diagnostics and (epoch in args.diagnostic_epochs or epoch == tc.epochs or runner.should_stop):
+                diagnostic_output = args.output / kind / 'diagnostics' / f'epoch_{epoch:03d}'
+                snapshot(runner.model, events['val'], manifest['events']['val'], diagnostics,
+                    diagnostic_output, epoch=epoch, device=device, seed=args.evaluation_seed, check_stop=check_stop)
+                row['diagnostic_seconds'] = json.loads((diagnostic_output / 'SNAPSHOT.json').read_text())['seconds']
+            else:
+                row['diagnostic_seconds'] = 0.
+            write_csv(runner.output / 'loss_curve.csv', runner.curves)
             if runner.should_stop:
                 break
         stopping = {'completed_epochs': runner.epoch, 'early_stopped': runner.should_stop,
@@ -169,9 +210,18 @@ def train_experiment(args, check_stop):
         evaluation.mkdir(exist_ok=True)
         summary[kind] = score_average(model, kind, events['val'], manifest['events']['val'],
             EvalConfig(), args.evaluation_seed, device, args.microbatch_size or args.batch_size,
-            evaluation, check_stop)
+            evaluation, check_stop, cache_context=dict(manifest_sha256=digest,
+                config_sha256=sha256(args.output/'config.json'),checkpoint_sha256=sha256(args.output/kind/'best.pt'),
+                checkpoint_epoch=checkpoint['epoch']) if args.export_val_embeddings else None)
         summary[kind]['checkpoint_epoch'] = checkpoint['epoch']
         summary[kind].update(stopping)
+        if diagnostics:
+            best_path = args.output / kind / 'best.pt'
+            snapshot(model, events['val'], manifest['events']['val'], diagnostics,
+                args.output / kind / 'diagnostics' / 'best', epoch=checkpoint['epoch'],
+                device=device, seed=args.evaluation_seed, check_stop=check_stop,
+                checkpoint={'file': str(best_path), 'sha256': sha256(best_path)},
+                threshold=summary[kind]['threshold'])
         del model, checkpoint
     write_json(args.output / 'PASS.json', {'manifest_sha256': digest, 'models': summary,
                'test_records_opened': False, 'verification': 'training and validation evaluation completed'})
@@ -396,6 +446,11 @@ def parser():
     training.add_argument('--train-events', type=int, help='Smoke-only event limit; omitted reads full train')
     training.add_argument('--val-events', type=int, help='Smoke-only event limit; omitted reads full validation')
     training.add_argument('--reference-run', type=Path, help='Require identical raw train/val cohort to this manifest')
+    training.add_argument('--diagnostic-events', type=int, default=0,
+                          help='Stratified validation events to export at milestones and best; 0 disables')
+    training.add_argument('--diagnostic-epochs', type=int, nargs='+', default=[20, 60, 100, 150])
+    training.add_argument('--export-val-embeddings', action='store_true',
+                          help='Cache all best-checkpoint validation raw embeddings during final evaluation')
     readout.add_argument('--source-run', type=Path, required=True)
     readout.add_argument('--events', type=int, default=1200)
     readout.add_argument('--evaluation-cap', type=int, help='Override inference LC cap on the same raw events; 0=all')
@@ -436,6 +491,8 @@ def main(argv=None):
             p.error('Epochs, dimensions, layers, batch size must be positive')
         if args.lc_cap < 0 or min(args.train_seed, args.selection_seed, args.evaluation_seed) < 0:
             p.error('Cap and seeds must be nonnegative')
+        if args.diagnostic_events < 0 or any(v < 1 for v in args.diagnostic_epochs):
+            p.error('Diagnostic count must be nonnegative and diagnostic epochs positive')
         if not math.isfinite(args.lr) or args.lr <= 0:
             p.error('LR must be finite and positive')
         if any(v is not None and v < 1 for v in (args.train_events, args.val_events, args.microbatch_size)):

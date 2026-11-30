@@ -1,0 +1,93 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -N cluebuild
+#PBS -l select=1:ncpus=4:mem=16gb
+#PBS -l walltime=01:00:00
+#PBS -j oe
+set -eo pipefail
+if ! type module >/dev/null 2>&1; then source /etc/profile; fi
+module load tools/prod
+module load PyTorch/2.1.2-foss-2023a-CUDA-12.1.1
+module load Boost/1.82.0-GCC-12.3.0
+module load CMake/3.26.3-GCCcore-12.3.0
+set -u
+base="$HOME/HGCAL/builds/cluestering-2.14.0"
+source_archive="$base/cluestering-2.14.0.tar.gz"
+[[ -s "$source_archive" ]] || { echo 'Missing verified source archive'; exit 1; }
+build="$base/build-${PBS_JOBID:?}-cpuonly-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir "$build"
+exec > >(tee "$build/build.log") 2>&1
+cd "$build"
+py="$HOME/HGCAL/HGCAL-MSci/local/venv/bin/python"
+export PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4 CMAKE_BUILD_PARALLEL_LEVEL=4
+export BOOST_ROOT="${EBROOTBOOST:?Boost module did not define EBROOTBOOST}"
+export CMAKE_PREFIX_PATH="$BOOST_ROOT${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
+export CC="$(command -v gcc)" CXX="$(command -v g++)"
+# CPU CLUE only: the existing PyTorch module puts nvcc on PATH. Hide GPU
+# compiler directories while retaining its runtime libraries for Torch imports.
+unset CUDACXX HIPCXX
+old_path="$PATH"; path_parts=()
+IFS=: read -r -a directories <<< "$old_path"
+for directory in "${directories[@]}"; do
+    [[ -n "$directory" ]] || continue
+    [[ ! -x "$directory/nvcc" && ! -x "$directory/hipcc" ]] || continue
+    path_parts+=("$directory")
+done
+PATH="$(IFS=:; echo "${path_parts[*]}")"; export PATH
+printf 'CPU source build on %s\n' "$(hostname)"
+module list 2>&1
+getconf GNU_LIBC_VERSION
+"$CXX" --version
+cmake --version
+sha256sum "$source_archive" | tee SOURCE_SHA256SUMS
+"$py" - <<'PY'
+import json, torch, numpy, scipy
+from pathlib import Path
+versions=dict(torch=str(torch.__version__),numpy=numpy.__version__,scipy=scipy.__version__)
+assert versions==dict(torch='2.1.2',numpy='1.25.1',scipy='1.11.1'),versions
+Path('BASE_RUNTIME.json').write_text(json.dumps(versions,indent=2)+'\n')
+print('Preserving runtime:',versions,flush=True)
+PY
+# Only temporary build dependencies may be resolved. Constrain CMake below 4
+# for the package's Boost discovery; runtime dependencies are never installed.
+printf 'cmake>=3.26,<4\n' > build-constraints.txt
+export PIP_CONSTRAINT="$build/build-constraints.txt"
+mkdir wheels
+"$py" -m pip wheel -v --no-deps --no-cache-dir --wheel-dir "$build/wheels" \
+  --config-settings=cmake.define.BOOST_ROOT="$BOOST_ROOT" \
+  --config-settings=cmake.define.Boost_NO_BOOST_CMAKE=ON \
+  --config-settings=cmake.define.CLUE_NATIVE_ARCH=OFF \
+  --config-settings=cmake.define.CMAKE_DISABLE_FIND_PACKAGE_CUDAToolkit=ON \
+  --config-settings=cmake.define.CMAKE_DISABLE_FIND_PACKAGE_CUDA=ON \
+  --config-settings=cmake.define.CMAKE_CUDA_COMPILER=NOTFOUND \
+  "$source_archive"
+shopt -s nullglob
+wheels=("$build"/wheels/*.whl)
+(( ${#wheels[@]} == 1 )) || { echo 'Expected exactly one built CLUE wheel'; exit 1; }
+sha256sum "${wheels[0]}" > WHEEL_SHA256SUMS
+"$py" -m pip install --no-index --no-deps --target "$build/site" "${wheels[0]}"
+export HGCAL_CLUE_SITE="$build/site"
+export PYTHONPATH="$HGCAL_CLUE_SITE${PYTHONPATH:+:$PYTHONPATH}"
+export MPLCONFIGDIR="$build/mpl-cache"
+"$py" - <<'PY'
+from pathlib import Path
+from importlib.metadata import version
+import json, numpy as np, torch, scipy, CLUEstering as clue
+assert version('CLUEstering')=='2.14.0'
+assert 'cpu serial' in clue.backends
+assert dict(torch=str(torch.__version__),numpy=np.__version__,scipy=scipy.__version__)==json.loads(Path('BASE_RUNTIME.json').read_text())
+x=np.array([[0,0,0],[.05,0,0],[.1,0,0],[5,0,0],[5.05,0,0],[5.1,0,0]],dtype=np.float32)
+for metric in ('euclidean','weighted_chebyshev'):
+    c=clue.clusterer(.2,.5,1.4,.6)
+    c.choose_kernel('flat',[.5])
+    if metric=='weighted_chebyshev':c.choose_metric(metric,[1.,1.,.1043])
+    c.read_data([*[np.ascontiguousarray(v) for v in x.T],np.ones(6,dtype=np.float32)])
+    c.run_clue(backend='cpu serial')
+    y=np.asarray(c.cluster_ids)
+    assert (y>=0).all() and (y[:3]==y[0]).all() and (y[3:]==y[3]).all() and y[0]!=y[3],(metric,y)
+    print('PASS',metric,y,flush=True)
+Path('BUILD_PASS.json').write_text(json.dumps(dict(status='native_clue_verified',version=version('CLUEstering'),module_file=clue.__file__,backends=clue.backends),indent=2)+'\n')
+PY
+printf 'export HGCAL_CLUE_SITE=%q\n' "$HGCAL_CLUE_SITE" > READY.env
+printf '\nBUILD PASSED. Dependency path:\n%s\nUse this environment file for the next pilot:\n%s\n' "$HGCAL_CLUE_SITE" "$build/READY.env"

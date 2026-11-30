@@ -1,0 +1,19 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -N hgpilot
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1:gpu_type=L40S
+#PBS -l walltime=00:30:00
+#PBS -j oe
+set -eo pipefail
+if ! type module >/dev/null 2>&1; then source /etc/profile; fi
+cd "${PBS_O_WORKDIR:?Submit from the release directory}"
+source scripts/hpc/setup_cx3.sh
+load_benchmark_environment check
+set -u
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
+exec > >(tee "${HGCAL_TONIGHT_PLAN:?}.pilot-${PBS_JOBID:?}.log") 2>&1
+date -u
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+sha256sum --quiet -c SHA256SUMS
+"$benchmark_python" -u run.py tonight pilot --plan "$HGCAL_TONIGHT_PLAN" --output "${HGCAL_PILOT_OUTPUT:?}"
+date -u

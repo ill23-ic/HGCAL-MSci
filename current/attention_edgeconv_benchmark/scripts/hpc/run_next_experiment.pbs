@@ -17,5 +17,7 @@ exec > >(tee "$record") 2>&1
 date -u
 printf 'Job %s; specification %s\n' "$PBS_JOBID" "$spec"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+if [[ -f SHA256SUMS ]]; then sha256sum --quiet -c SHA256SUMS; fi
+if [[ -f "${spec}.submitted/spec.sha256" ]]; then sha256sum -c "${spec}.submitted/spec.sha256"; fi
 "$benchmark_python" -u run.py jobs execute "$spec"
 date -u
