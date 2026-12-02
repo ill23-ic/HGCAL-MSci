@@ -1,5 +1,6 @@
 """Instrument CaloEmbed's existing runner; it owns clustering and all primary metrics."""
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from importlib.metadata import version
 import json
@@ -12,15 +13,43 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from hgcal_lab.data.contract import Event
-from hgcal_lab.data.manifest import SelectionManifest, build_split_manifest, sha256_file
-from hgcal_lab.eval.predictions import PredictionStore, record_from_event
+from hgcal.data.contract import Event
+from hgcal.data.manifest import SelectionManifest, build_split_manifest, sha256_file
+from .prediction_store import PredictionStore, record_from_event
+from hgcal.metrics import METRICS_VERSION
+from hgcal.metrics.caloembed import compute_purity, compute_efficiency
 from .event_display import draw
 from .caloembed_adapter import PIN, compatible_clue, git, load
 from .hdf5_schema import associations, require, validate_file
 
 ROOT = Path(__file__).resolve().parents[2]
 PREPROCESSING = "CaloEmbed raw xyz [cm]; original LC energy [GeV]; all compact HDF5 LC rows"
+
+
+def source_files():
+    return [ROOT / "run.py", ROOT / "hgcal/__init__.py",
+            *sorted((ROOT / "workflows/raw_clue_baseline").glob("*.py")),
+            *sorted((ROOT / "hgcal/data").glob("*.py")),
+            *sorted((ROOT / "hgcal/metrics").glob("*.py"))]
+
+
+@contextmanager
+def shared_scoring(pipeline):
+    with patch.object(pipeline, 'compute_purity', compute_purity), patch.object(pipeline, 'compute_efficiency', compute_efficiency):
+        yield
+
+
+def scoring_protocol(config):
+    metrics = config.get('metrics', {})
+    return dict(implementation='hgcal.metrics.caloembed', metrics_version=METRICS_VERSION,
+                reference_commit=PIN, min_lc=metrics.get('min_lc', 3),
+                purity_threshold=metrics.get('purity_threshold', .2),
+                efficiency_threshold=metrics.get('efficiency_threshold', .5),
+                truth='argmax-CP; full LC energy', purity_overlap='squared LC energy',
+                purity_comparison='strict-less-than', efficiency_comparison='greater-or-equal',
+                efficiency_denominator='all retained LC energy of each CP',
+                efficiency_aggregation='all qualifying reco objects pointing to CP',
+                cp_population='full source CP list', ari='not computed by primary pipeline')
 
 
 def identity(event, file_hash):
@@ -101,7 +130,8 @@ def run(args):
                 readout_id="established_CLUEstering", split="evaluation", data_source=kind,
                 readout_parameters=config["clustering"], coordinate_normalization="none; raw cm",
                 preprocessing_id=PREPROCESSING, selection_manifest_digest=selection.digest(),
-                provenance={"caloembed_commit": PIN}, extra={"primary_metrics": "CaloEmbed physics.py; argmax-CP/full LC energy"})
+                provenance={"caloembed_commit": PIN}, extra={"primary_metrics": "hgcal CaloEmbed-equivalent recipe; argmax-CP/full LC energy"},
+                scoring_protocol=scoring_protocol(config))
     (out / "truth").mkdir()
     current = {}
     original_run = pipeline.run_clue
@@ -133,11 +163,12 @@ def run(args):
                 draw(ev, labels, truth, out / f"event_{ordinal:05d}.png", f"{kind}\n{event.meta['event_key']}")
         return result
 
-    with compatible_clue(), patch.object(pipeline, "iter_hdf5_dir", frozen_events), patch.object(pipeline, "run_clue", capture):
+    with compatible_clue(), shared_scoring(pipeline), patch.object(pipeline, "iter_hdf5_dir", frozen_events), patch.object(pipeline, "run_clue", capture):
         pipeline.main(["--config", str(config_path)])
     store.close()
     require(len(store) == len(selection.entries), "upstream skipped events; refusing a successful baseline")
     summary = json.loads((out / "summary.json").read_text())
+    summary['scoring_protocol'] = scoring_protocol(config)
     require(summary["setup"]["n_events"] == len(store), "metric/prediction event counts disagree")
     summary["baseline"] = {"data_kind": kind, "selection_digest": selection.digest(),
                            "truth": "argmax-CP; full LC energy; LC-level proxies, not official CMSSW scores"}
@@ -171,13 +202,13 @@ def run(args):
         frame["data_kind"] = kind
         frame.to_parquet(p, index=False)
     split.verify(data)  # Detect source changes during execution.
-    source_paths = [ROOT / "run.py", ROOT / "workflows/raw_clue_baseline/__main__.py", *sorted((ROOT / "workflows/raw_clue_baseline").glob("*.py")),
-                    *[ROOT / "shared/hgcal_lab/hgcal_lab" / p for p in ("data/manifest.py", "data/contract.py", "eval/predictions.py")]]
+    source_paths = source_files()
     import CLUEstering
     native = Path(CLUEstering.__file__).parent / "lib"
     manifest = {"status": "complete", "data_kind": kind, "n_events": len(store),
                 "event_identity": "HDF5 filename+ordinal and source SHA256; CMS run/lumi/event and original ROOT LC indices unavailable",
-                "selection_digest": selection.digest(), "code_commit": git(ROOT, "rev-parse", "HEAD"),
+                "selection_digest": selection.digest(), "scoring_protocol": scoring_protocol(config),
+                "code_commit": git(ROOT, "rev-parse", "HEAD"),
                 "code_dirty": bool(git(ROOT, "status", "--porcelain")),
                 "code_sha256": {str(p.relative_to(ROOT)): sha256_file(p) for p in source_paths},
                 "caloembed_commit": PIN, "caloembed_checkout": str(Path(args.caloembed).resolve()),

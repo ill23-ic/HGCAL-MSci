@@ -24,12 +24,12 @@ run.py
 ├── embedding → workflows/embedding_benchmark/run.py
 │   └── own src/, configs/, tests/, scripts/, tools/ and docs/
 ├── raw-clue → workflows/raw_clue_baseline/
-│   ├── shared/hgcal_lab/ (contracts, manifests and predictions)
+│   ├── hgcal/data/ (contracts and manifests); own prediction_store.py
 │   └── external pinned CaloEmbed checkout (not vendored)
 ├── learned-clue → workflows/learned_coordinates_clue/
-│   ├── shared/hgcal_lab/ (contracts, manifests and local attention)
+│   ├── hgcal/data/ (contracts and manifests); own local_attention.py including kNN
 │   └── installed native CLUEstering
-├── grouping-lab → shared/hgcal_lab/ → shared/hgcal_eval/
+├── grouping-lab → archive/grouping_lab/hgcal_lab/ → archive/grouping_lab/hgcal_eval/
 └── original-reproduction → archive/clueeee_reproduction/train.py
     └── supplied code under ignored local/
 ```
@@ -39,6 +39,22 @@ its [architecture](../workflows/embedding_benchmark/docs/ARCHITECTURE.md). Its
 models/training/evaluator are separate from the shared lab. These evaluators have
 different scientific definitions and are not interchangeable.
 
+## Shared metrics and compatibility boundaries
+
+`hgcal/metrics/` serves raw CLUE, learned-coordinate diagnostics and new
+Max/pure-CLUE comparisons. `src/shared_metrics.py` locates it in checkouts and
+standalone releases; the release builder copies and hashes its source closure.
+Its modules are `partition`, `matching`, `caloembed`, `energy`, `embedding` and
+`summary`; `hgcal.metrics.evaluate_event()` returns scores, protocol settings,
+metric version and diagnostic tables. The README describes conventions and
+`python -m unittest discover -s tests/metrics -v` checks parity with old sources.
+Pinned benchmark modules and existing source-only releases are unchanged.
+Raw/learned data dependencies have moved to byte-identical `hgcal/data/` copies;
+the workflows now own `prediction_store.py` and `local_attention.py`. Both expose
+`source_files()` closures, tested as isolated source-only exports. Eligible metric callers are now migrated and the old sibling packages are under
+`archive/grouping_lab/`. Exact-resume CORE sources and P0/P1/P2 release callers
+remain frozen intentionally; do not replace their imports or update their pins.
+
 ## Find an implementation
 
 | I want to change | Look here |
@@ -47,7 +63,9 @@ different scientific definitions and are not interchangeable.
 | Transformer sweep, job specifications or resource profiling | `uncapped_transformer_sweep.py`, `experiment_job_specs.py`, `profile_training_resources.py` in benchmark `src/` |
 | CLUE or Max comparison and export checks | `clue_comparison_runs.py` and `comparison_export_index.py` in benchmark `src/` |
 | Raw HDF5 validation and adapter to CaloEmbed | `hdf5_schema.py` and `caloembed_adapter.py` in `workflows/raw_clue_baseline/` |
-| Local attention and hard CLUE workflow | `workflows/learned_coordinates_clue/train_and_cluster.py`; reusable encoder in `shared/hgcal_lab/` |
+| Local attention and hard CLUE workflow | `workflows/learned_coordinates_clue/train_and_cluster.py` and its own `local_attention.py` |
+| Active LC contract, JSONL I/O and frozen manifests | `hgcal/data/` |
+| Raw prediction shard I/O | `workflows/raw_clue_baseline/prediction_store.py` |
 | Test one workflow or configure its PBS jobs | Workflow `tests/` and, where applicable, `scripts/hpc/` |
 | Build a source release or inspect the November campaigns | Benchmark `tools/` |
 | Inspect old grouping-lab experiments | [archive/grouping_lab_experiments/](../archive/grouping_lab_experiments/) |

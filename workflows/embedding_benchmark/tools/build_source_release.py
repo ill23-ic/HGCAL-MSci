@@ -10,6 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 from io_utils import sha256, write_json
+from shared_metrics import package_sources
 
 # Keep the same structured layout in a checkout and a source-only release.
 # Explicit suffixes exclude caches, datasets, checkpoints and generated outputs.
@@ -24,15 +25,17 @@ FILES = sorted(FILES)
 
 
 def build(output):
+    sources = {name: ROOT / name for name in FILES}
+    sources.update(package_sources())
     output.mkdir(parents=True, exist_ok=False)
     code = output / 'code'
     code.mkdir()
-    hashes = {name: sha256(ROOT / name) for name in FILES}
+    hashes = {name: sha256(path) for name, path in sources.items()}
     identity = hashlib.sha256(''.join(f'{name}:{hashes[name]}\n' for name in sorted(hashes)).encode()).hexdigest()[:12]
     release = f'next-experiments-{datetime.now(timezone.utc):%Y%m%d}-{identity}'
-    for name in FILES:
+    for name, path in sources.items():
         (code / name).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / name, code / name)
+        shutil.copy2(path, code / name)
         assert sha256(code / name) == hashes[name]
     (code / 'SHA256SUMS').write_text(''.join(f'{hashes[name]}  {name}\n' for name in sorted(hashes)))
     archive = output / f'{release}.tar.gz'

@@ -1,14 +1,18 @@
 # Learned 3D coordinates followed by hard CLUE
 
-This runner reuses the independently written `hgcal_lab` LC contract, geometry-aware
-local attention and frozen selection infrastructure. It imports neither supplied
+This runner uses the independently written LC contract and frozen selections in
+`hgcal/data/`, and the workflow-local `local_attention.py` encoder (including kNN).
+These were extracted from the original grouping lab; its historical copies remain
+unchanged. It imports neither supplied
 CLUEEEE model code nor CaloEmbed. It never imports Soft-CLUE. The only change to the
 existing encoder is an optional unnormalised output; the old default is preserved.
 
 `train_and_cluster.py` implements both the event preparation and training
 commands. See `tests/` for the model and clustering checks and `scripts/hpc/`
 for the environment setup and PBS job. From repository root, open the options
-with `python run.py learned-clue --help`.
+with `python run.py learned-clue --help`. Pair diagnostics call
+`hgcal.metrics.partition` with the original zero-when-undefined F1 convention;
+new run metadata records the metric version and scoring protocol.
 
 ## Data decision
 
@@ -110,8 +114,8 @@ or environment setup was performed during the reorganisation.
 cd '/Users/tinlokisaaclai/Documents/ChatGPT/Master Project/HGCAL-MSci'
 HPC_HOST=ill23@login.cx3.hpc.imperial.ac.uk
 ssh "$HPC_HOST" 'mkdir -p "$HOME/HGCAL/HGCAL-MSci/local/pilot-data"'
-rsync -av --exclude='__pycache__/' --relative ./run.py ./workflows/learned_coordinates_clue ./shared/hgcal_lab/hgcal_lab/__init__.py \
-  ./shared/hgcal_lab/hgcal_lab/models ./shared/hgcal_lab/hgcal_lab/data \
+rsync -av --exclude='__pycache__/' --relative ./run.py ./workflows/learned_coordinates_clue \
+  ./hgcal/__init__.py ./hgcal/data ./hgcal/metrics \
   "$HPC_HOST:HGCAL/HGCAL-MSci/"
 rsync -av local/pilot-data/ "$HPC_HOST:HGCAL/HGCAL-MSci/local/pilot-data/"
 ssh "$HPC_HOST"
@@ -201,7 +205,8 @@ MPLCONFIGDIR="$PWD/local/mpl-cache" .venv/bin/python run.py learned-clue train \
   --data '/Users/tinlokisaaclai/Library/CloudStorage/OneDrive-ImperialCollegeLondon/HGCAL/CLUEEEE/closeby_layer_clusters' \
   --prepared local/pilot-data --output local/hardpilot-cpu-repeat \
   --device cpu --epochs 2 --train-events 8 --val-events 4 --max-nodes 256
-.venv/bin/python -m pytest -q workflows/learned_coordinates_clue/tests/test_learned_coordinates.py shared/hgcal_lab/tests/test_models_losses.py
+python -m pytest -q workflows/learned_coordinates_clue/tests/test_learned_coordinates.py
+python -m unittest discover -s tests -v
 ```
 
 Every run records configuration, versions, source hashes, Git state, dataset hashes,

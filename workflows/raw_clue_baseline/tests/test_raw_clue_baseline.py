@@ -15,8 +15,8 @@ from raw_clue_baseline.caloembed_adapter import compatible_clue
 from raw_clue_baseline.synthetic_hdf5 import write_fixture
 from raw_clue_baseline.run_raw_clue import identity, main
 from raw_clue_baseline.hdf5_schema import associations, validate_file
-from hgcal_lab.data.manifest import MismatchError, SelectionManifest
-from hgcal_lab.eval.predictions import PredictionStore
+from hgcal.data.manifest import MismatchError, SelectionManifest
+from raw_clue_baseline.prediction_store import PredictionStore
 
 
 def score(labels, truth, energy, ncp):
@@ -190,7 +190,7 @@ def test_one_command_pipeline_outputs_and_exact_upstream_reference(tmp_path):
     objects = pd.read_parquet(out / "objects.parquet")
     assert {"event_key", "source_sha256", "score", "matched_cp_idx"} <= set(objects.columns)
     # Source hashes must be sufficient to detect a change before another comparison.
-    from hgcal_lab.data.manifest import SplitManifest
+    from hgcal.data.manifest import SplitManifest
     SplitManifest.read(out / "files.json").verify(tmp_path / "input")
     assert subprocess.run(cmd, capture_output=True).returncode != 0  # no overwrite
 

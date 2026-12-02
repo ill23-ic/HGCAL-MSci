@@ -15,8 +15,10 @@ import torch
 from data import batch_indices, collate, epoch_order, stable_seed
 from evaluate import EvalConfig, infer_events, load_model, score_partition, tune_threshold
 from io_utils import read_manifest, sha256, write_csv, write_json
-from latent_diagnostics import cluster_geometry, clean_json, fragmentation
-from metrics import event_metrics, normalize, partition_scores, sample_pairs, cosine_scores, summarize, cut_tree, build_linkage
+from latent_diagnostics import cluster_geometry, clean_json
+from metrics import cut_tree, build_linkage
+from shared_metrics import (event_metrics, normalize, partition_scores, sample_pairs,
+                            cosine_scores, summarize, fragmentation, scoring_provenance)
 from models import ModelConfig
 from train import TrainConfig, TrainingRun
 from transformer_study import validate_source, scan_frozen, update_boundaries
@@ -240,6 +242,8 @@ def run(args):
     provenance=dict(schema=1,status='started',reference_run=str(source),reference_manifest_sha256=digest,
         reference_config_sha256=sha256(source/'config.json'),reference_config=config,command=args.command,
         variant=getattr(args,'variant',None),test_records_opened=False,
+        scoring=scoring_provenance(EvalConfig(**config['evaluation']).truth_overlap_cut,
+                                   EvalConfig(**config['evaluation']).reco_overlap_cut),
         sources={p.name:sha256(p) for p in (ROOT/'src').glob('*.py')},
         upstream_commit=PIN if args.command=='max' else None,
         upstream_sources={str(p.relative_to(args.caloembed)):sha256(p) for p in [

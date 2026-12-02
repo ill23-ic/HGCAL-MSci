@@ -33,24 +33,114 @@ it. Existing PBS/source-release recipes start from workflows/embedding_benchmark
 ```text
 HGCAL-MSci/
 ├── run.py                          # One workflow menu
+├── hgcal/
+│   ├── data/
+│   └── metrics/
 ├── workflows/
 │   ├── embedding_benchmark/         # Main encoder/readout comparisons
 │   ├── raw_clue_baseline/           # Raw HDF5 coordinates → external CLUE
 │   └── learned_coordinates_clue/    # Local attention → 3D coordinates → CLUE
-├── shared/
-│   ├── hgcal_lab/                  # Contracts, manifests, models and grouping tools
-│   └── hgcal_eval/                 # Earlier grouping metrics and result readers
 ├── archive/
+│   ├── grouping_lab/
+│   │   ├── hgcal_lab/
+│   │   └── hgcal_eval/
 │   ├── clueeee_reproduction/       # Original wrapper, historical notebook and notes
 │   └── grouping_lab_experiments/   # Earlier development-machine scripts
 └── docs/                           # Code map, development history and path maps
 ```
 
-The embedding benchmark has its own models, data, training and metrics. The other
-two workflows reuse shared/hgcal_lab/, which also uses shared/hgcal_eval/. Their
-evaluators have different scientific contracts. See the [code map](docs/CODE_MAP.md)
+The embedding benchmark has its own models, data, training and metrics. The raw
+and learned-coordinate workflows now use hgcal/data/; their prediction-store and
+local-attention code live inside the respective workflow. archive/grouping_lab/hgcal_lab/ and
+archive/grouping_lab/hgcal_eval/ remain intact for the historical grouping-lab command. Existing
+workflow evaluators still have different scientific contracts. See the [code map](docs/CODE_MAP.md)
 for dependencies and [development history](docs/DEVELOPMENT_HISTORY.md) for build
 versus commit dates.
+
+## Shared metrics
+
+The new root [hgcal/metrics/](hgcal/metrics/) package contains callable partition,
+shower-matching, energy and embedding metrics. Raw CLUE uses its CaloEmbed-equivalent
+scorers; learned coordinates uses its pair metrics; new Max/pure-CLUE comparisons
+use its benchmark-compatible scores. Historical results and frozen source releases
+retain their original implementations. The 13 controlled-resume sources and
+P0/P1/P2 release callers are deliberately preserved byte-for-byte. No environment installation is required when calling it from
+repository root with the existing NumPy/SciPy environment.
+
+```python
+from hgcal.metrics import evaluate_event
+
+result = evaluate_event(truth, reco, lc_energy, truth_cut=0.7, reco_cut=0.5)
+```
+
+Save `result['metrics_version']` and `result['protocol']` with the metric values.
+The return also contains per-truth fragmentation and per-reco mixing tables.
+These tables contain NumPy values; use the workflow's array-aware result writer.
+This interface scores a single event; it does not select or tune a readout.
+
+- `partition.py`: ARI and pair precision/recall/F1; choose singleton or grouped
+  rejected labels for ARI and `none`, `nan` or `zero` for undefined partition
+  scores. Pair scores never count rejected LCs as positive pairs.
+- `matching.py`: benchmark one-to-one matching, maximising eligible cardinality
+  then shared energy, plus the legacy 70% and squared-energy scores. Matching
+  uses only truth-labelled LC energy. The compatibility `event_metrics()` and
+  `summary.summarize()` keep the benchmark's original field names; the public
+  interface prefixes matching and legacy score names with `benchmark_`.
+- `caloembed.py`: independently implemented CaloEmbed recipe. Its purity uses
+  squared-energy overlap and a strict score threshold. Efficiency combines
+  all qualifying reco objects pointing to each CP and uses that CP's retained
+  LC energy as denominator. Pass the complete `cp_energies` vector, including
+  CPs with no LCs, and valid nonnegative CP indices for every LC. The public
+  interface includes `caloembed_` scores only when this vector is supplied.
+- `energy.py`: truth-group-averaged completeness/contamination on labelled LCs,
+  fragmentation/mixing, energy-attribution ceiling and rejected energy with an
+  explicit all-LC or labelled-LC denominator. Effective fragment counts are
+  conditional on assigned energy; interpret them with assigned fractions.
+- `embedding.py`: deterministic pair sampling, cosine ROC AUC and nearest-neighbour
+  diagnostics. Recall@k and kNN purity share one implementation but retain their
+  historical norm-floor conventions (`1e-12` versus zero-only normalisation).
+- `summary.py`: event means, pooled count ratios, benchmark-compatible summaries
+  and paired event bootstrap. Pairing requires unique matching `event_id` and
+  `selection_digest` fields, aligns by event ID and rejects missing/nonfinite
+  scores rather than silently changing the paired cohort. Differences are
+  right minus left. Event IDs must identify the source event unambiguously.
+
+Parity tests compare against the frozen benchmark, historical grouping metrics,
+fragmentation and the clean pinned external CaloEmbed checkout:
+
+```bash
+python -m unittest discover -s tests/metrics -v
+```
+
+CaloEmbed parity is skipped if the external checkout is absent. Set
+`CALOEMBED_PATH` to its location to require the upstream comparison locally.
+If found, a wrong commit or tracked modification fails the tests. No upstream
+implementation is bundled. All six benchmark core hashes are checked in the
+suite; historical sources and average-linkage readout code remain in place.
+New benchmark release builds include and hash `hgcal/`, alongside frozen core
+sources. Existing archives are not rebuilt. Only frozen/pending-run callers remain
+on the compatibility implementations; average-linkage clustering stays there.
+
+## Extracted data and workflow dependencies
+
+`hgcal/data/{contract,manifest}.py` are byte-identical extractions of the original
+lab data modules, including the literal `hgcal_lab.selection` RNG namespace.
+Raw and learned-coordinate launchers no longer add or import the old packages.
+The raw workflow owns `prediction_store.py`; the learned workflow owns
+`local_attention.py` including its kNN helper. Both workflows now include
+`hgcal/metrics/` in source provenance and transfer closures. Historical package copies remain
+unchanged; encoder state dictionaries and prediction shard formats stay compatible.
+New raw prediction indexes identify the actual upstream scoring protocol rather
+than claiming that grouping-lab ARI was computed.
+
+`python -m unittest discover -s tests -v` checks data/manifests, old/new store
+cross-reading, exact encoder outputs and gradients, and isolated source closures
+for both workflows. Closure tests export only the paths returned by each runner's
+`source_files()` into a temporary directory, then run help without the original
+checkout or historical packages. Fresh transfers must include `hgcal/__init__.py`,
+`hgcal/data/` and `hgcal/metrics/` alongside the workflow and root launcher.
+New benchmark releases include the full `hgcal/` source closure; frozen callers
+and existing release archives retain their original implementations.
 
 ## Naming and preservation
 

@@ -4,8 +4,11 @@
 - Main application: workflows/embedding_benchmark/ (follow its AGENTS.md).
 - Raw external CaloEmbed adapter: workflows/raw_clue_baseline/.
 - Margin-trained coordinates plus hard CLUE: workflows/learned_coordinates_clue/.
-- Shared libraries: shared/hgcal_lab/ and shared/hgcal_eval/. Keep them siblings;
-  hgcal_lab locates hgcal_eval by relative path. Preserve Python import identities.
+- Active data contracts/manifests: hgcal/data/. Preserve the hgcal_lab.selection
+  RNG namespace. Raw owns prediction_store.py; learned owns local_attention.py
+  including knn_indices. Neither workflow imports the historical lab packages.
+- Historical grouping libraries: archive/grouping_lab/hgcal_lab/ and archive/grouping_lab/hgcal_eval/. Keep
+  them siblings for grouping-lab; preserve their Python import identities.
 - Historical wrapper/notes: archive/clueeee_reproduction/. Development-machine
   scripts: archive/grouping_lab_experiments/. Preserve dated reports, notebook
   outputs, historical maps and immutable scientific run evidence.
@@ -19,3 +22,17 @@
 - Follow the parent workspace's reporting requirements.
 
 Use an existing interpreter: python run.py embedding test -v.
+
+Shared metrics are in hgcal/metrics/. Raw and learned workflows and new
+Max/pure-CLUE comparisons use them. Preserve the 13 exact-resume source files
+listed by next_experiments.CORE and the existing P0/P1/P2 release callers; these
+intentionally retain frozen metrics. Future benchmark builds include hgcal/.
+From repository root: python -m unittest discover -s tests/metrics -v.
+Set CALOEMBED_PATH to require comparison with a clean checkout at the pinned
+commit; otherwise that comparison skips only if the default checkout is absent.
+Keep benchmark core files frozen, including metrics.py and evaluate.py. Future
+caller migrations must first include hgcal/ in standalone release closures.
+Data extraction parity, store cross-reading, encoder state/gradient parity and
+isolated raw/learned source closures: python -m unittest discover -s tests -v.
+Native raw integration still requires h5py, pyarrow and CLUEstering; do not install
+or hydrate the old .venv merely to run it. Reuse an already compatible environment.

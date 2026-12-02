@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "workflows"), str(ROOT / "shared/hgcal_lab")]
+sys.path[:0] = [str(ROOT), str(ROOT / "workflows")]
 from learned_coordinates_clue.train_and_cluster import main
 
 if __name__ == "__main__":

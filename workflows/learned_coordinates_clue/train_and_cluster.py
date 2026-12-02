@@ -25,14 +25,26 @@ import os
 import numpy as np
 import torch
 
-from hgcal_lab.data.contract import Event
-from hgcal_lab.data.manifest import (SelectionManifest, apply_selection, build_split_manifest,
-                                     sha256_file, SplitManifest)
-from hgcal_lab.models.local_attention import LocalAttentionEncoder
+from hgcal.data.contract import Event
+from hgcal.data.manifest import (SelectionManifest, apply_selection, build_split_manifest,
+                                 sha256_file, SplitManifest)
+from .local_attention import LocalAttentionEncoder
+from hgcal.metrics import METRICS_VERSION
+from hgcal.metrics.partition import pair_metrics
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = [f"n{n}_delta10" for n in range(2, 6)]
+SCORING_PROTOCOL = dict(pair_rejected='never-positive', truth_unknown='excluded', pair_undefined='zero',
+                        known_energy_denominator='retained-labelled-lc-energy',
+                        assigned_lc_denominator='all-retained-lcs', aggregation='equal-event-means')
 PREPROCESSING = "centred xyz/[20,20,50],log1p(E)/2; kNN xyz/[10,10,30]; unnormalised R3; raw E CLUE weights"
+
+
+def source_files():
+    return [ROOT / "run.py", ROOT / "hgcal/__init__.py",
+            *sorted((ROOT / "workflows/learned_coordinates_clue").glob("*.py")),
+            *sorted((ROOT / "hgcal/data").glob("*.py")),
+            *sorted((ROOT / "hgcal/metrics").glob("*.py"))]
 
 
 def save(path, obj):
@@ -191,14 +203,12 @@ def hard_clue(coords, energy, dc, rhoc):
 
 def diagnostics(labels, pred, energy):
     """Hard-label pair F1 counts outliers as unassigned, never as one reconstructed shower."""
+    pred = np.asarray(pred)
+    if pred.dtype.kind == 'f' and np.equal(pred, np.floor(pred)).all():
+        pred = pred.astype(np.int64)
     known = labels >= 0
     y, p, w = labels[known], pred[known], energy[known]
-    a, b = np.triu_indices(len(y), 1)
-    same_y = y[a] == y[b]
-    same_p = (p[a] == p[b]) & (p[a] >= 0) & (p[b] >= 0)
-    tp = int((same_y & same_p).sum()); fp = int((~same_y & same_p).sum()); fn = int((same_y & ~same_p).sum())
-    denom = 2 * tp + fp + fn
-    return {"pair_f1": 2 * tp / denom if denom else 0.0,
+    return {"pair_f1": pair_metrics(labels, pred, undefined='zero')['pair_f1'],
             "assigned_lc_fraction": float((pred >= 0).mean()),
             "known_energy_coverage": float(w[p >= 0].sum() / w.sum()) if w.sum() else 0.0,
             "n_clusters": int(len(np.unique(pred[pred >= 0]))), "known_nodes": int(len(y))}
@@ -242,10 +252,9 @@ def train(args):
     if args.device == "cuda":
         torch.cuda.manual_seed_all(args.seed)
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
-    tracked_sources = [ROOT / "run.py", ROOT / "workflows/learned_coordinates_clue/__main__.py", *sorted((ROOT / "workflows/learned_coordinates_clue").glob("*.py")),
-                       *sorted((ROOT / "shared/hgcal_lab/hgcal_lab/models").glob("*.py")),
-                       *sorted((ROOT / "shared/hgcal_lab/hgcal_lab/data").glob("*.py"))]
-    metadata = {"status": "started", "utc": datetime.now(timezone.utc).isoformat(), "config": config,
+    tracked_sources = source_files()
+    metadata = {"status": "started", "metrics_version": METRICS_VERSION,
+                "scoring_protocol": SCORING_PROTOCOL, "utc": datetime.now(timezone.utc).isoformat(), "config": config,
                 "git_head": git("rev-parse", "HEAD"), "git_status": git("status", "--porcelain"),
                 "source_hashes": {str(p.relative_to(ROOT)): sha256_file(p) for p in tracked_sources},
                 "split_sha256": sha256_file(args.prepared / "splits.json"),

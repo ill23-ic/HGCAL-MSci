@@ -99,15 +99,34 @@ One explicit secondary **LC-level squared-difference proxy** would use `s_F(R,c)
 
 Hand example: three LCs with energies `[2,1,1]`, CP0 fractions `[.6,1,1]`, CP1 fractions `[.4,0,0]`. One reco containing all three has hard score 0, but `s_F(R,CP0)=.64/6=8/75`. CP0 fractional LC energy is 3.2 and CP1's is .8. The stored sparse fractions support such a future scorer without changing the primary reproduction metric. This extension is documented and checked algebraically, not reported as a measured extra metric.
 
+## Extracted runtime dependencies
+
+The runner imports `Event` and manifests from root `hgcal/data/` and the
+workflow-local `prediction_store.py`. It no longer depends on `shared/`.
+Data transforms and the `hgcal_lab.selection` seed namespace remain byte-identical
+to the historical implementation. Prediction shards remain readable in both
+directions; new indexes declare the actual pinned CaloEmbed scoring protocol,
+not historical grouping-lab ARI conventions. The upstream pipeline still owns loading/clustering/table writing. Inside its
+first scoring pass, a scoped adapter now calls `hgcal.metrics.caloembed` scorers;
+the direct reference pass uses unpatched upstream functions. The adapter restores
+both functions on exit, including exceptions. New exports record the metric
+version, thresholds and scoring protocol.
+
+For a fresh checkout or import-only source export, include root `run.py`,
+`hgcal/__init__.py`, `hgcal/data/`, `hgcal/metrics/` and this complete workflow directory.
+`source_files()` enumerates the Python closure used in code hashes; root tests
+exercise help from an isolated export, not a full pipeline run. Full raw execution
+still requires local Git metadata for code provenance, a clean pinned external
+checkout and the recorded native/HDF5 dependencies. No existing HPC checkout or
+archived release is modified by this extraction.
+
 ## Outputs and tests
 
 `summary.json`, `objects.parquet`, `efficiency.parquet`, `events.parquet` retain upstream metrics. The tables add input keys/hashes and a data-kind label. `files.json`, `selection.jsonl`, `config.yaml`, `reproducibility.json`, `predictions/`, `truth/`, `event_*.png`, and optional `upstream_reference/` and `reference_comparison.json` make the run reviewable. Completion is indicated only by `reproducibility.json` with `status=complete`; incomplete outputs are not successful experiments. The manifest records both code commit and source hashes so an uncommitted adapter is not misrepresented as committed code.
 
 ```bash
 .venv/bin/python -m pytest -q workflows/raw_clue_baseline/tests
-PYTHONPATH=shared/hgcal_lab:shared/hgcal_eval .venv/bin/python -m pytest -q \
-  shared/hgcal_lab/tests/test_manifest.py shared/hgcal_lab/tests/test_predictions_compare.py \
-  shared/hgcal_eval/tests/test_metrics.py
+python -m unittest discover -s tests -v
 PYTHONPATH=../external/CaloEmbed .venv/bin/python -m pytest -q \
   ../external/CaloEmbed/tests/test_physics.py \
   ../external/CaloEmbed/tests/test_preprocessing.py -m 'not integration'

@@ -3,16 +3,16 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path[:0] = [str(ROOT / "workflows"), str(ROOT / "shared/hgcal_lab")]
+sys.path[:0] = [str(ROOT), str(ROOT / "workflows")]
 
 import numpy as np
 import pytest
 import torch
 
-from hgcal_lab.models.local_attention import LocalAttentionEncoder
+from learned_coordinates_clue.local_attention import LocalAttentionEncoder
 from learned_coordinates_clue.train_and_cluster import decode, diagnostics, hard_clue, margin_loss, load_subset, SAMPLES
-from hgcal_lab.data.manifest import build_split_manifest
-from hgcal_lab.data.contract import Event, write_jsonl_gz
+from hgcal.data.manifest import build_split_manifest
+from hgcal.data.contract import Event, write_jsonl_gz
 
 
 def test_euclidean_coordinates_and_existing_normalised_default():
