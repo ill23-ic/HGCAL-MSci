@@ -100,6 +100,9 @@ class ParityTests(unittest.TestCase):
         reco = np.array([0, 0, -1, -1, 1, 1, -1, -1, 2, 2])
         self.assertNotEqual(partition.adjusted_rand_index(truth, reco),
                             partition.adjusted_rand_index(truth, reco, rejected='group'))
+        self.assertEqual(partition.adjusted_rand_index([0, 0], [-1, -2], rejected='group'), 1.)
+        self.assertEqual(partition.adjusted_rand_index([0, 0], [-1, -2], rejected='singletons'), 0.)
+        self.assertEqual(partition.pair_metrics([0, 0], [-1, -2], undefined='zero')['pair_recall'], 0.)
 
     def test_energy_and_fragmentation(self):
         for truth, reco, weights in self.fixtures():
@@ -109,6 +112,8 @@ class ParityTests(unittest.TestCase):
         truth, reco, weights = np.array([0, -1]), np.array([-1, 0]), np.array([2., 8.])
         self.assertEqual(energy.rejected_energy_fraction(truth, reco, weights, denominator='all'), .2)
         self.assertEqual(energy.rejected_energy_fraction(truth, reco, weights, denominator='labelled'), 1.)
+        weights = np.array([40000., 40000.], dtype=np.float16)
+        self.assertEqual(energy.rejected_energy_fraction([0, 1], [0, -1], weights, denominator='all'), .5)
 
     def test_energy_attribution_ceiling(self):
         for values in (np.zeros((0, 3)), np.zeros((4, 3)),
@@ -133,6 +138,10 @@ class ParityTests(unittest.TestCase):
         z = np.array([[1e-14, 0.], [0., 1e-14], [1e-14, 1e-14]])
         y = np.array([0, 1, 0])
         self.assert_nested(embedding.recall_at_k(z, y, 1), extras.recall_at_k(z, y, 1))
+        z = np.array([[1., 0.], [1., 2e-5], [1., 1e-5]], dtype=np.float32)
+        y = np.array([0, 0, 1])
+        self.assertEqual(embedding.recall_at_k(z, y, 1), extras.recall_at_k(z, y, 1))
+        self.assertEqual(embedding.knn_purity(z, y, 1), legacy.knn_purity(z, y, 1))
 
     def test_matching_cardinality_and_fragment_efficiency(self):
         overlap = np.array([[5., 4.], [4., 0.]])
@@ -154,17 +163,30 @@ class ParityTests(unittest.TestCase):
         self.assertIsNone(summary.summarize([], [])['mean_event_ari'])
 
     def test_pairing_requires_exact_identity_and_selection(self):
-        a = [{'event_id': 'a', 'selection_digest': 'x', 'score': .2},
-             {'event_id': 'b', 'selection_digest': 'y', 'score': .4}]
-        b = [{**row, 'score': row['score'] + .1} for row in reversed(a)]
+        a = [{'event_id': 0, 'source_sha256': 'A', 'selection_digest': 'x', 'score': .2},
+             {'event_id': ('file', (1, 2, 3)), 'source_sha256': 'B', 'selection_digest': 'y', 'score': .4}]
+        b = json.loads(json.dumps([{**row, 'score': row['score'] + .1} for row in reversed(a)]))
         result = summary.paired_bootstrap(a, b, 'score', draws=200, seed=4)
         self.assertAlmostEqual(result['mean_difference'], .1)
         self.assertAlmostEqual(result['low'], .1)
+        self.assertEqual(result['identity_fields'], ['event_id', 'source_sha256', 'selection_digest'])
+        self.assertEqual(result, summary.paired_bootstrap(a[::-1], b[::-1], 'score', draws=200, seed=4))
         for bad in ([{**b[0], 'selection_digest': 'z'}, b[1]], b[:1], [b[0], b[0]]):
             with self.assertRaises(ValueError):
                 summary.paired_bootstrap(a, bad, 'score')
         with self.assertRaises(ValueError):
             summary.paired_bootstrap(a, [{**b[0], 'score': np.nan}, b[1]], 'score')
+        with self.assertRaisesRegex(ValueError, 'source hashes differ'):
+            summary.paired_bootstrap(a, [{**b[0], 'source_sha256': 'changed'}, b[1]], 'score')
+        with self.assertRaisesRegex(ValueError, 'nonempty source_sha256'):
+            summary.paired_bootstrap(a, [{**b[0], 'source_sha256': None}, b[1]], 'score')
+
+    def test_bootstrap_unsigned_counts_keep_signed_deltas(self):
+        row = {'event_id': 0, 'source_sha256': 'A', 'selection_digest': 'x'}
+        left = [{**row, 'score': np.uint64(2**63 + 2)}]
+        right = [{**row, 'score': np.uint64(2**63)}]
+        result = summary.paired_bootstrap(left, right, 'score', draws=10)
+        self.assertEqual((result['mean_difference'], result['low'], result['high']), (-2., -2., -2.))
 
     def test_invalid_inputs_and_empty_results(self):
         for truth, reco, weights in (([0], [0, 1], [1.]), ([0], [0], [-1.]),

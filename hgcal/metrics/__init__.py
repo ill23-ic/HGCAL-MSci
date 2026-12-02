@@ -1,4 +1,4 @@
-METRICS_VERSION = '1.0.0'
+METRICS_VERSION = '1.0.1'
 
 
 def evaluate_event(truth, reco, lc_energy, *, truth_cut, reco_cut, ari_rejected='singletons',

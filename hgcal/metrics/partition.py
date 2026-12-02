@@ -39,6 +39,8 @@ def _counts(truth, reco, rejected):
     noise = reco < 0
     if rejected == 'singletons':
         reco[noise] = -1 - np.arange(noise.sum())
+    else:
+        reco[noise] = -1
     _, counts = np.unique(np.column_stack((truth, reco)), axis=0, return_counts=True)
     return len(truth), pairs_in_groups(truth), pairs_in_groups(reco), int(choose2(counts).sum())
 

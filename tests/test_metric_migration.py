@@ -1,8 +1,10 @@
-import importlib.util
+import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -62,37 +64,52 @@ class MetricMigrationTests(unittest.TestCase):
 
     def test_comparison_uses_shared_metrics_but_frozen_readout(self):
         code = '''
+from dataclasses import asdict
 import sys
+from types import SimpleNamespace
+from unittest.mock import patch
+import numpy as np
 sys.path.insert(0, sys.argv[1])
 import clue_comparison_runs as comparison
-from hgcal.metrics.matching import event_metrics
+import metrics as frozen
+import shared_metrics
 from hgcal.metrics import METRICS_VERSION
-assert comparison.event_metrics is event_metrics
-assert comparison.build_linkage.__module__ == 'metrics'
-provenance = comparison.scoring_provenance(.7, .5)
+labels = np.array([0, 0])
+energy = np.ones(2)
+points = np.array([[1., 0.], [1., 0.]])
+event = SimpleNamespace(labels=labels, energy=energy, event_id=(1, 2, 3))
+with patch.object(shared_metrics, 'partition_scores', wraps=shared_metrics.partition_scores) as scorer:
+    comparison.tune_clue([event], [points], comparison.default_grid(False)[:1], lambda *_: labels)
+    scorer.assert_called_once()
+assert comparison.build_linkage is frozen.build_linkage
+config = {'evaluation': asdict(comparison.EvalConfig()), 'train': {'seed': 42}}
+expected = frozen.summarize([frozen.event_metrics(labels, labels, energy, .7, .5)],
+                            [(np.ones(1), np.empty(0))])
+with patch.object(shared_metrics, 'event_metrics', side_effect=AssertionError('shared replay scorer')):
+    with patch.object(frozen, 'event_metrics', wraps=frozen.event_metrics) as scorer:
+        assert comparison.check_archived_replay([event], [points], [labels], config, expected)['status'] == 'match'
+        scorer.assert_called_once()
+provenance = shared_metrics.scoring_provenance(.7, .5)
 assert provenance['metrics_version'] == METRICS_VERSION
 assert 'hgcal/metrics/matching.py' in provenance['source_sha256']
+assert provenance['protocol']['historical_replay_evaluator'] == 'frozen benchmark metrics.py'
 '''
-        subprocess.run([sys.executable, '-c', code, str(BENCH / 'src')], cwd=ROOT, check=True, timeout=45)
+        subprocess.run([sys.executable, '-I', '-c', code, str(BENCH / 'src')], cwd=ROOT, check=True, timeout=45)
 
     def test_partition_import_does_not_require_scipy_or_torch(self):
         code = "from hgcal.metrics.partition import pair_metrics; import sys; assert 'scipy' not in sys.modules; assert 'torch' not in sys.modules"
         subprocess.run([sys.executable, '-c', code], cwd=ROOT, check=True, timeout=30)
 
     def test_future_release_is_self_contained_and_hash_verified(self):
-        spec = importlib.util.spec_from_file_location('new_release_builder', BENCH / 'tools/build_source_release.py')
-        builder = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(builder)
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'release'
-            builder.build(output)
+            subprocess.run([sys.executable, '-I', '-S', '-B', str(BENCH / 'run.py'), 'release',
+                            '--output', str(output)], cwd=directory, check=True, capture_output=True, timeout=60)
             metadata = json.loads((output / 'release.json').read_text())
             self.assertIn('hgcal/metrics/partition.py', metadata['sources'])
             self.assertIn('hgcal/data/manifest.py', metadata['sources'])
             subprocess.run(['shasum', '-a', '256', '-c', 'SHA256SUMS'], cwd=output / 'code', check=True,
                            capture_output=True, timeout=60)
-            import tarfile
-            import hashlib
             archive = output / metadata['archive']
             self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), metadata['archive_sha256'])
             extracted = Path(directory) / 'extracted'
@@ -103,12 +120,27 @@ assert 'hgcal/metrics/matching.py' in provenance['source_sha256']
                 tar.extractall(extracted)
             subprocess.run(['shasum', '-a', '256', '-c', 'SHA256SUMS'], cwd=extracted, check=True,
                            capture_output=True, timeout=60)
-            for command in ('pure-clue', 'max-geo-clue'):
-                result = subprocess.run([sys.executable, '-I', str(extracted / 'run.py'), command, '--help'],
-                                        cwd=directory, capture_output=True, text=True, timeout=60)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            subprocess.run([sys.executable, '-I', str(extracted / 'run.py'), 'test'], cwd=directory,
-                           check=True, capture_output=True, text=True, timeout=240)
+            def assert_help(*commands):
+                for command in commands:
+                    result = subprocess.run([sys.executable, '-I', '-B', str(extracted / 'run.py'), command, '--help'],
+                                            cwd=directory, capture_output=True, text=True, timeout=60)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn('usage:', result.stdout)
+
+            assert_help('pure-clue', 'max-geo-clue')
+            package = extracted / 'hgcal'
+            omitted = Path(directory) / 'omitted-package'
+            package.rename(omitted)
+            try:
+                assert_help('clue-p2', 'comparison-index')
+            finally:
+                omitted.rename(package)
+
+            env = {**os.environ, 'PYTHONPATH': str(extracted / 'src')}
+            if 'CALOEMBED_PATH' in env:
+                env['HGCAL_TEST_CALOEMBED'] = str(Path(env['CALOEMBED_PATH']).resolve())
+            subprocess.run([sys.executable, '-I', '-B', str(extracted / 'run.py'), 'test'], cwd=directory,
+                           env=env, check=True, capture_output=True, text=True, timeout=240)
 
 
 if __name__ == '__main__':

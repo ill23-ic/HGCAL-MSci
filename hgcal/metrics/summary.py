@@ -1,3 +1,6 @@
+from math import isfinite
+from numbers import Integral, Real
+
 import numpy as np
 
 from .embedding import roc_auc
@@ -42,16 +45,29 @@ def summarize(rows, scores):
     return result
 
 
+def _event_identity(value):
+    if isinstance(value, Integral) and not isinstance(value, bool):
+        return int(value)
+    if isinstance(value, str) and value.strip():
+        return value
+    if isinstance(value, (list, tuple)) and value:
+        return tuple(_event_identity(part) for part in value)
+    raise ValueError('event_id must be an integer, a nonempty string, or a nonempty list or tuple of IDs')
+
+
 def paired_bootstrap(left, right, metric, *, draws=20000, seed=20261203, confidence=.95):
+    """Bootstrap right-minus-left scores for identical source events and ordered LC selections."""
     if draws < 1 or not 0 < confidence < 1:
         raise ValueError('Expected positive draws and confidence in (0,1)')
+    identity_fields = ['event_id', 'source_sha256', 'selection_digest']
 
     def index(rows):
         result = {}
         for row in rows:
-            if not row.get('event_id') or not row.get('selection_digest'):
-                raise ValueError('Every row needs event_id and selection_digest')
-            key = row['event_id']
+            for field in identity_fields[1:]:
+                if not isinstance(row.get(field), str) or not row[field].strip():
+                    raise ValueError(f'Every row needs a nonempty {field}')
+            key = _event_identity(row.get('event_id'))
             if key in result:
                 raise ValueError('Duplicate event identity')
             result[key] = row
@@ -61,13 +77,19 @@ def paired_bootstrap(left, right, metric, *, draws=20000, seed=20261203, confide
     if not a or a.keys() != b.keys():
         raise ValueError('Paired cohorts must contain the same nonempty event identities')
     differences = []
-    for key in sorted(a):
+    for key in sorted(a, key=repr):
+        if a[key]['source_sha256'] != b[key]['source_sha256']:
+            raise ValueError('Paired source hashes differ')
         if a[key]['selection_digest'] != b[key]['selection_digest']:
             raise ValueError('Paired LC selections differ')
         x, y = a[key][metric], b[key][metric]
-        if x is None or y is None or not np.isfinite([x, y]).all():
+        if not all(isinstance(value, Real) and isfinite(value) for value in (x, y)):
             raise ValueError('Paired metric values must be finite; select a common cohort explicitly')
-        differences.append(y - x)
+        x, y = (int(value) if isinstance(value, Integral) else float(value) for value in (x, y))
+        delta = y - x
+        if not isfinite(delta):
+            raise ValueError('Paired metric differences must be finite')
+        differences.append(delta)
     differences = np.asarray(differences, dtype=float)
     rng = np.random.default_rng(seed)
     samples = np.empty(draws)
@@ -76,4 +98,4 @@ def paired_bootstrap(left, right, metric, *, draws=20000, seed=20261203, confide
     low, high = np.quantile(samples, [(1 - confidence) / 2, (1 + confidence) / 2])
     return dict(mean_difference=float(differences.mean()), low=float(low), high=float(high),
                 events=len(differences), draws=draws, seed=seed, confidence=confidence,
-                direction='right-minus-left', identity_fields=['event_id', 'selection_digest'])
+                direction='right-minus-left', identity_fields=identity_fields)

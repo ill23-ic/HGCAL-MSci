@@ -168,6 +168,9 @@ class SelectionManifest:
         ent = self.entries[key]
         if ent["n"] != e.n:
             raise MismatchError(f"event {key}: manifest expects {ent['n']} nodes, got {e.n}")
+        expected_hash, actual_hash = ent.get("source_sha256"), e.meta.get("source_sha256")
+        if expected_hash and actual_hash and expected_hash != actual_hash:
+            raise MismatchError(f"event {key}: source SHA-256 differs from selection manifest")
         return apply_selection(e, np.asarray(ent["indices"], dtype=np.int64))
 
     def digest(self) -> str:

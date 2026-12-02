@@ -42,15 +42,18 @@ different scientific definitions and are not interchangeable.
 ## Shared metrics and compatibility boundaries
 
 `hgcal/metrics/` serves raw CLUE, learned-coordinate diagnostics and new
-Max/pure-CLUE comparisons. `src/shared_metrics.py` locates it in checkouts and
-standalone releases; the release builder copies and hashes its source closure.
+Max/pure-CLUE comparisons. `src/shared_package.py` locates its sources in checkouts
+and standalone releases. The release builder copies and hashes them using only
+the standard library. P2 and export indexing can import the reference loader
+without loading the shared scorers.
 Its modules are `partition`, `matching`, `caloembed`, `energy`, `embedding` and
 `summary`; `hgcal.metrics.evaluate_event()` returns scores, protocol settings,
 metric version and diagnostic tables. The README describes conventions and
 `python -m unittest discover -s tests/metrics -v` checks parity with old sources.
 Pinned benchmark modules and existing source-only releases are unchanged.
-Raw/learned data dependencies have moved to byte-identical `hgcal/data/` copies;
-the workflows now own `prediction_store.py` and `local_attention.py`. Both expose
+Raw/learned data contracts and manifests live in `hgcal/data/`. The active
+selection reader checks source hashes when available and preserves the file format.
+The workflows now own `prediction_store.py` and `local_attention.py`. Both expose
 `source_files()` closures, tested as isolated source-only exports. Eligible metric callers are now migrated and the old sibling packages are under
 `archive/grouping_lab/`. Exact-resume CORE sources and P0/P1/P2 release callers
 remain frozen intentionally; do not replace their imports or update their pins.

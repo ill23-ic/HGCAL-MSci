@@ -97,13 +97,13 @@ This interface scores a single event; it does not select or tune a readout.
   explicit all-LC or labelled-LC denominator. Effective fragment counts are
   conditional on assigned energy; interpret them with assigned fractions.
 - `embedding.py`: deterministic pair sampling, cosine ROC AUC and nearest-neighbour
-  diagnostics. Recall@k and kNN purity share one implementation but retain their
-  historical norm-floor conventions (`1e-12` versus zero-only normalisation).
+  diagnostics. Recall@k preserves the input dtype and uses a `1e-12` norm floor.
+  kNN purity uses float64 and replaces zero norms only by default.
 - `summary.py`: event means, pooled count ratios, benchmark-compatible summaries
-  and paired event bootstrap. Pairing requires unique matching `event_id` and
-  `selection_digest` fields, aligns by event ID and rejects missing/nonfinite
-  scores rather than silently changing the paired cohort. Differences are
-  right minus left. Event IDs must identify the source event unambiguously.
+  and paired event bootstrap. Pairing aligns unique, source-qualified `event_id`
+  values and requires matching `source_sha256` and `selection_digest` fields.
+  IDs accept integers, nonempty strings and nonempty tuples or their JSON list
+  equivalents. Differences are right minus left. Scores must be finite.
 
 Parity tests compare against the frozen benchmark, historical grouping metrics,
 fragmentation and the clean pinned external CaloEmbed checkout:
@@ -117,14 +117,16 @@ CaloEmbed parity is skipped if the external checkout is absent. Set
 If found, a wrong commit or tracked modification fails the tests. No upstream
 implementation is bundled. All six benchmark core hashes are checked in the
 suite; historical sources and average-linkage readout code remain in place.
-New benchmark release builds include and hash `hgcal/`, alongside frozen core
-sources. Existing archives are not rebuilt. Only frozen/pending-run callers remain
-on the compatibility implementations; average-linkage clustering stays there.
+New benchmark releases include and hash `hgcal/` and can be built with standard-library
+Python. P2 and the comparison index can load the benchmark reference without the
+shared package. Max average-linkage evaluation and pure-CLUE historical replay
+use frozen benchmark scorers.
 
 ## Extracted data and workflow dependencies
 
-`hgcal/data/{contract,manifest}.py` are byte-identical extractions of the original
-lab data modules, including the literal `hgcal_lab.selection` RNG namespace.
+`hgcal/data/contract.py` preserves the original lab data contract byte for byte.
+`hgcal/data/manifest.py` preserves the `hgcal_lab.selection` RNG namespace and
+manifest format, and checks the recorded source hash when the input supplies one.
 Raw and learned-coordinate launchers no longer add or import the old packages.
 The raw workflow owns `prediction_store.py`; the learned workflow owns
 `local_attention.py` including its kNN helper. Both workflows now include

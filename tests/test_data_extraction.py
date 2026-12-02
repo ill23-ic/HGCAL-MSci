@@ -28,10 +28,10 @@ class DataExtractionTests(unittest.TestCase):
                    (1, 2, 3), meta={'source': 'fixture.jsonl.gz', 'record_index': 0,
                                    'source_sha256': 'fixture-hash', 'n_gen': 3})
 
-    def test_contract_and_manifests_byte_identical(self):
-        for name in ('contract.py', 'manifest.py'):
-            self.assertEqual((ROOT / 'hgcal/data' / name).read_bytes(),
-                             (ROOT / 'archive/grouping_lab/hgcal_lab/hgcal_lab/data' / name).read_bytes())
+    def test_contract_bytes_and_manifest_version_preserved(self):
+        self.assertEqual((ROOT / 'hgcal/data/contract.py').read_bytes(),
+                         (ROOT / 'archive/grouping_lab/hgcal_lab/hgcal_lab/data/contract.py').read_bytes())
+        self.assertEqual(manifest.MANIFEST_VERSION, old_manifest.MANIFEST_VERSION)
 
     def test_features_selection_and_serialized_manifests(self):
         old, new = self.event(old_contract.Event), self.event(contract.Event)
@@ -65,6 +65,12 @@ class DataExtractionTests(unittest.TestCase):
             self.assertEqual((root / 'old.jsonl').read_bytes(), (root / 'new.jsonl').read_bytes())
             loaded = manifest.SelectionManifest.read(root / 'old.jsonl')
             np.testing.assert_array_equal(loaded.select(b).xyz, old_selection.select(a).xyz)
+            changed = dataclasses.replace(b, meta={**b.meta, 'source_sha256': 'changed'})
+            with self.assertRaisesRegex(manifest.MismatchError, 'source SHA-256 differs'):
+                loaded.select(changed)
+            # A legacy record without a content hash can still use a saved selection.
+            unqualified = dataclasses.replace(b, meta={k: v for k, v in b.meta.items() if k != 'source_sha256'})
+            np.testing.assert_array_equal(loaded.select(unqualified).xyz, loaded.select(b).xyz)
 
     def test_knn_and_encoder_checkpoint_forward_gradient_parity(self):
         torch.manual_seed(32)

@@ -32,7 +32,9 @@ def rejected_energy_fraction(truth, reco, energy, *, denominator, undefined='non
     if denominator not in ('all', 'labelled'):
         raise ValueError('denominator must be all or labelled')
     selected = np.ones(len(truth), dtype=bool) if denominator == 'all' else truth >= 0
-    return fraction(float(energy[selected & (reco < 0)].sum()), float(energy[selected].sum()), undefined)
+    rejected = energy[selected & (reco < 0)].sum(dtype=np.float64)
+    total = energy[selected].sum(dtype=np.float64)
+    return fraction(float(rejected), float(total), undefined)
 
 
 def fragmentation(truth, reco, energy, fragment_cut=.05):

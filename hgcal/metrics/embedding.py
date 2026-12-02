@@ -48,7 +48,11 @@ def roc_auc(positive, negative):
 
 
 def knn_purity(embeddings, truth, k=16, metric='cosine', *, cosine_norm_floor=None):
-    truth, values = np.asarray(truth), np.asarray(embeddings, dtype=float)
+    return _knn_purity(np.asarray(embeddings, dtype=float), truth, k, metric, cosine_norm_floor)
+
+
+def _knn_purity(values, truth, k, metric, cosine_norm_floor):
+    truth = np.asarray(truth)
     if truth.ndim != 1 or values.ndim != 2 or len(truth) != len(values) or not np.isfinite(values).all():
         raise ValueError('Expected aligned labels and finite embeddings')
     if k < 1 or metric not in ('cosine', 'euclidean'):
@@ -77,7 +81,7 @@ def knn_purity(embeddings, truth, k=16, metric='cosine', *, cosine_norm_floor=No
 
 
 def recall_at_k(embeddings, truth, k=10):
-    return knn_purity(embeddings, truth, k, 'cosine', cosine_norm_floor=1e-12)
+    return _knn_purity(np.asarray(embeddings), truth, k, 'cosine', 1e-12)
 
 
 def contamination_at_k(embeddings, truth, k=10):

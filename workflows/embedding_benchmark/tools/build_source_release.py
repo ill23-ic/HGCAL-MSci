@@ -10,7 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 from io_utils import sha256, write_json
-from shared_metrics import package_sources
+from shared_package import package_root, package_sources
 
 # Keep the same structured layout in a checkout and a source-only release.
 # Explicit suffixes exclude caches, datasets, checkpoints and generated outputs.
@@ -26,7 +26,7 @@ FILES = sorted(FILES)
 
 def build(output):
     sources = {name: ROOT / name for name in FILES}
-    sources.update(package_sources())
+    sources.update(package_sources(package_root()))
     output.mkdir(parents=True, exist_ok=False)
     code = output / 'code'
     code.mkdir()

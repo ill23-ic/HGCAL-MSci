@@ -16,9 +16,8 @@ from data import batch_indices, collate, epoch_order, stable_seed
 from evaluate import EvalConfig, infer_events, load_model, score_partition, tune_threshold
 from io_utils import read_manifest, sha256, write_csv, write_json
 from latent_diagnostics import cluster_geometry, clean_json
+import metrics as frozen_metrics
 from metrics import cut_tree, build_linkage
-from shared_metrics import (event_metrics, normalize, partition_scores, sample_pairs,
-                            cosine_scores, summarize, fragmentation, scoring_provenance)
 from models import ModelConfig
 from train import TrainConfig, TrainingRun
 from transformer_study import validate_source, scan_frozen, update_boundaries
@@ -101,6 +100,8 @@ def validate_grid(grid):
 
 
 def tune_clue(events, points, grid, cluster=native_clue):
+    from shared_metrics import partition_scores
+
     validate_grid(grid)
     sweep=[]
     for index, parameters in enumerate(grid):
@@ -128,6 +129,8 @@ def embeddings(model,events,batch,device):
 
 def export_route(output,name,events,entries,raw,points,labels,config,parameters,timing,additional_labels=None):
     """Every full validation event; NPZ shards avoid a new giant in-memory bundle."""
+    from shared_metrics import event_metrics, normalize, sample_pairs, cosine_scores, summarize, fragmentation
+
     destination=output/name
     destination.mkdir()
     rows=[];scores=[];files=[];geometry=[];fragments=[];merges=[]
@@ -182,10 +185,11 @@ def export_route(output,name,events,entries,raw,points,labels,config,parameters,
 def check_archived_replay(events, raw, labels, config, expected):
     ec=EvalConfig(**config['evaluation']);rows=[];scores=[]
     for e,z,reco in zip(events,raw,labels,strict=True):
-        rows.append(event_metrics(reco,e.labels,e.energy,ec.truth_overlap_cut,ec.reco_overlap_cut))
-        pos,neg=sample_pairs(e.labels,ec.pairs_per_class,stable_seed('cosine-auc-v1',config['train']['seed'],e.event_id))
-        unit=normalize(z);scores.append((cosine_scores(unit,pos),cosine_scores(unit,neg)))
-    actual=summarize(rows,scores)
+        rows.append(frozen_metrics.event_metrics(reco,e.labels,e.energy,ec.truth_overlap_cut,ec.reco_overlap_cut))
+        pos,neg=frozen_metrics.sample_pairs(e.labels,ec.pairs_per_class,stable_seed('cosine-auc-v1',config['train']['seed'],e.event_id))
+        unit=frozen_metrics.normalize(z)
+        scores.append((frozen_metrics.cosine_scores(unit,pos),frozen_metrics.cosine_scores(unit,neg)))
+    actual=frozen_metrics.summarize(rows,scores)
     keys=['events','selected_lcs','truth_showers','reco_labelled','matched_showers',
           'mean_event_ari','matching_efficiency','matching_purity','cosine_roc_auc']
     mismatches={k:dict(expected=expected[k],observed=actual[k]) for k in keys
@@ -228,6 +232,8 @@ def preflight(args,config):
 
 
 def run(args):
+    from shared_metrics import normalize, scoring_provenance
+
     source,config,manifest,digest=reference(args.source_run)
     if getattr(args,'pilot_only',False) and args.command!='max': raise ValueError('Resource pilot is for Max training')
     preflight(args,config)
@@ -339,7 +345,8 @@ def run(args):
             control_clustering_seconds=perf_counter()-start
             saved=json.loads((source/'evaluation/summary.json').read_text())
             cutoff=saved['selected_thresholds'][kind]
-            avg=[cut_tree(build_linkage(v),len(e.labels),cutoff,ec.min_cluster_size) for v,e in zip(p,events['val'],strict=True)]
+            avg=[cut_tree(build_linkage(frozen_metrics.normalize(v)),len(e.labels),cutoff,ec.min_cluster_size)
+                 for v,e in zip(z,events['val'],strict=True)]
             expected=next(row for row in saved['metrics'] if row['split']=='val' and row['model']==kind)
             replay=check_archived_replay(events['val'],z,avg,config,expected)
             write_json(args.output/f'{kind}_historical_replay.json',replay)
