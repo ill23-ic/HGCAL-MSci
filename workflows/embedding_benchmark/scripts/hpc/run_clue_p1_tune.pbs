@@ -1,0 +1,94 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -N clue_p1_tune
+#PBS -l select=1:ncpus=8:mem=16gb
+#PBS -l walltime=06:00:00
+#PBS -j oe
+# CPU-only CLUE P1 readout tuning over the archived four-family exports.
+# Submit via scripts/hpc/submit_clue_p1.sh (array range is passed on qsub):
+#   stageA:  qsub -J 0-7 -v STAGE=A,P1_ROOT=...,RUN_DIR=...,MAX_RUN_DIR=...,CODE_DIR=...
+#   merge-a: qsub -W depend=afterok:<stageA-array> -v STAGE=merge-a,...
+#   stageB:  qsub -J 0-5 -v STAGE=B,...
+#   final:   qsub -v STAGE=final,...
+set -eo pipefail
+if ! type module >/dev/null 2>&1; then source /etc/profile; fi
+cd "${PBS_O_WORKDIR:?}"
+CODE_DIR="${CODE_DIR:?Set CODE_DIR to the released benchmark directory}"
+cd "$CODE_DIR"
+export HGCAL_CLUE_SITE="${HGCAL_CLUE_SITE:-/rds/general/user/ill23/home/HGCAL/builds/cluestering-2.14.0/build-48448.pbs-8-cpuonly-20261128T030852Z/site}"
+export P1_ROOT="${P1_ROOT:?Set P1_ROOT to the absolute P1 output root}"
+export RUN_DIR="${RUN_DIR:-$HOME/HGCAL/attention_edgeconv_benchmark/results/four-family-20261128a/pure-and-controls}"
+export MAX_RUN_DIR="${MAX_RUN_DIR:-$HOME/HGCAL/attention_edgeconv_benchmark/results/four-family-20261128a/max-recipe}"
+export STAGE="${STAGE:?Set STAGE to A, B, merge-a or final}"
+export STAGE_B_PLAN="${STAGE_B_PLAN:-$P1_ROOT/stageA_merge/stage_b_plan.json}"
+[[ -f "${HGCAL_CLUE_SITE%/site}/BUILD_PASS.json" ]] || { echo "Missing CLUE build verification: ${HGCAL_CLUE_SITE%/site}/BUILD_PASS.json"; exit 1; }
+[[ -d "$RUN_DIR" ]] || { echo "Missing archived route directory: $RUN_DIR"; exit 1; }
+[[ -d "$MAX_RUN_DIR" ]] || { echo "Missing archived max-recipe directory: $MAX_RUN_DIR"; exit 1; }
+source scripts/hpc/setup_cx3.sh
+load_benchmark_environment check
+module load Boost/1.82.0-GCC-12.3.0
+export PYTHONPATH="$HGCAL_CLUE_SITE${PYTHONPATH:+:$PYTHONPATH}"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+sha256sum --quiet -c SHA256SUMS
+# Preflight: versions, CLUEstering 2.14.0 import, two separated clouds natively
+# under flat, gaus and exp kernels.
+"$benchmark_python" -u - <<'PY'
+import sys
+sys.path.insert(0, 'src')
+import platform
+import numpy as np
+import scipy
+from importlib.metadata import version
+import CLUEstering
+print(f"python {platform.python_version()} | numpy {np.__version__} | "
+      f"scipy {scipy.__version__} | CLUEstering {version('CLUEstering')}")
+assert version('CLUEstering') == '2.14.0', version('CLUEstering')
+assert 'cpu serial' in CLUEstering.backends, CLUEstering.backends
+from clue_reference import native_labels, partitions_equal
+x = np.array([[0, 0, 0], [.05, 0, 0], [.1, 0, 0],
+              [5, 0, 0], [5.05, 0, 0], [5.1, 0, 0]], dtype=np.float32)
+w = np.ones(6, dtype=np.float32)
+for kernel in (('flat', (.5,)), ('gaus', (.05, .5)), ('exp', (2.0, .5))):
+    y, how = native_labels(x, w, .2, .5, 1.4, .6, kernel=kernel)
+    ref, _ = native_labels(x, w, .2, .5, 1.4, .6)
+    assert (y >= 0).all() and (y[:3] == y[0]).all() and (y[3:] == y[3]).all() \
+        and y[0] != y[3] and partitions_equal(y, ref)['equal'], (kernel, how, y)
+print('CLUEstering 2.14.0 native smoke passed (flat/gaus/exp)', flush=True)
+PY
+
+JOB_INDEX="${PBS_ARRAY_INDEX:-0}"
+case "$STAGE" in
+    A)
+        OUTPUT="$P1_ROOT/stageA/config_${JOB_INDEX}"
+        [[ -e "$OUTPUT" ]] && { echo "Refusing existing output: $OUTPUT"; exit 1; }
+        "$benchmark_python" -u run.py clue-p1 --mode tune --stage A \
+            --config-index "$JOB_INDEX" --run-dir "$RUN_DIR" \
+            --output "$OUTPUT" --workers "${NCPUS:-8}"
+        ;;
+    B)
+        [[ -f "$STAGE_B_PLAN" ]] || { echo "Missing stage-B plan: $STAGE_B_PLAN"; exit 1; }
+        OUTPUT="$P1_ROOT/stageB/job_${JOB_INDEX}"
+        [[ -e "$OUTPUT" ]] && { echo "Refusing existing output: $OUTPUT"; exit 1; }
+        "$benchmark_python" -u run.py clue-p1 --mode tune --stage B \
+            --stage-b-plan "$STAGE_B_PLAN" --job-index "$JOB_INDEX" \
+            --run-dir "$RUN_DIR" --max-run-dir "$MAX_RUN_DIR" \
+            --sibling-run-dir "$RUN_DIR" \
+            --output "$OUTPUT" --workers "${NCPUS:-8}"
+        ;;
+    merge-a)
+        OUTPUT="$P1_ROOT/stageA_merge"
+        [[ -e "$OUTPUT" ]] && { echo "Refusing existing output: $OUTPUT"; exit 1; }
+        "$benchmark_python" -u run.py clue-p1 --mode merge-a \
+            --inputs "$P1_ROOT"/stageA/config_* --output "$OUTPUT"
+        ;;
+    final)
+        OUTPUT="$P1_ROOT/final"
+        [[ -e "$OUTPUT" ]] && { echo "Refusing existing output: $OUTPUT"; exit 1; }
+        "$benchmark_python" -u run.py clue-p1 --mode final \
+            --inputs "$P1_ROOT"/stageA/config_* "$P1_ROOT"/stageB/job_* \
+            --run-dir "$RUN_DIR" --max-run-dir "$MAX_RUN_DIR" \
+            --output "$OUTPUT" --workers "${NCPUS:-8}"
+        ;;
+    *) echo "Unknown STAGE: $STAGE"; exit 1 ;;
+esac
+printf 'P1 output: %s\n' "$OUTPUT"

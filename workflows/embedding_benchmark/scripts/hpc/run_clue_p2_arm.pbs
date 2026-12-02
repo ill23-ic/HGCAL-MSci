@@ -1,0 +1,80 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -N clue_p2_arm
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1:gpu_type=L40S
+#PBS -l walltime=06:00:00
+#PBS -j oe
+# GPU CLUE P2 fine-tuning arms over the archived Transformer checkpoint.
+# Submit via scripts/hpc/submit_clue_p2.sh (resources/deps are passed on qsub):
+#   pilot:   qsub -l walltime=01:00:00 -v ARM=pilot,P2_ROOT=...,REF=...,DATA=...,CODE_DIR=...
+#   arm A3:  qsub -W depend=afterok:<pilot> -v ARM=A3,P2_ROOT=...,REF=...,DATA=...,FOREST_BACKEND=torch,CODE_DIR=...
+# ARM is 'pilot' or one of A0..A5. Output goes to $P2_ROOT/$ARM (must not exist).
+set -eo pipefail
+if ! type module >/dev/null 2>&1; then source /etc/profile; fi
+cd "${PBS_O_WORKDIR:?}"
+CODE_DIR="${CODE_DIR:?Set CODE_DIR to the released benchmark directory}"
+cd "$CODE_DIR"
+export HGCAL_CLUE_SITE="${HGCAL_CLUE_SITE:-/rds/general/user/ill23/home/HGCAL/builds/cluestering-2.14.0/build-48448.pbs-8-cpuonly-20261128T030852Z/site}"
+export P2_ROOT="${P2_ROOT:?Set P2_ROOT to the absolute P2 output root}"
+export REF="${REF:-$HOME/HGCAL/attention_edgeconv_benchmark/results/3048859.pbs-8/full-20261121T235345Z-840060f5}"
+export DATA="${DATA:-$HOME/HGCAL/CLUEEEE/closeby_layer_clusters}"
+export ARM="${ARM:?Set ARM to pilot or A0..A5}"
+export FOREST_BACKEND="${FOREST_BACKEND:-torch}"
+[[ -f "${HGCAL_CLUE_SITE%/site}/BUILD_PASS.json" ]] || { echo "Missing CLUE build verification: ${HGCAL_CLUE_SITE%/site}/BUILD_PASS.json"; exit 1; }
+[[ -d "$REF" ]] || { echo "Missing reference run directory: $REF"; exit 1; }
+[[ -f "$REF/transformer/best.pt" ]] || { echo "Missing base checkpoint: $REF/transformer/best.pt"; exit 1; }
+[[ -f "$REF/evaluation/summary.json" ]] || { echo "Missing evaluation summary: $REF/evaluation/summary.json"; exit 1; }
+[[ -d "$DATA" ]] || { echo "Missing data directory: $DATA"; exit 1; }
+source scripts/hpc/setup_cx3.sh
+load_benchmark_environment check
+module load Boost/1.82.0-GCC-12.3.0
+export PYTHONPATH="$HGCAL_CLUE_SITE${PYTHONPATH:+:$PYTHONPATH}"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+sha256sum --quiet -c SHA256SUMS
+nvidia-smi
+# Preflight: versions, CLUEstering 2.14.0 import, cuda check, two separated
+# clouds natively under the flat kernel.
+"$benchmark_python" -u - <<'PY'
+import sys
+sys.path.insert(0, 'src')
+import platform
+import numpy as np
+import torch
+import scipy
+from importlib.metadata import version
+import CLUEstering
+print(f"python {platform.python_version()} | torch {torch.__version__} | "
+      f"numpy {np.__version__} | scipy {scipy.__version__} | "
+      f"CLUEstering {version('CLUEstering')}")
+assert version('CLUEstering') == '2.14.0', version('CLUEstering')
+assert torch.cuda.is_available(), 'CUDA unavailable'
+from clue_reference import native_labels, partitions_equal
+x = np.array([[0, 0, 0], [.05, 0, 0], [.1, 0, 0],
+              [5, 0, 0], [5.05, 0, 0], [5.1, 0, 0]], dtype=np.float32)
+w = np.ones(6, dtype=np.float32)
+y, how = native_labels(x, w, .2, .5, 1.4, .6)
+ref, _ = native_labels(x, w, .2, .5, 1.4, .6)
+assert (y >= 0).all() and (y[:3] == y[0]).all() and (y[3:] == y[3]).all() \
+    and y[0] != y[3] and partitions_equal(y, ref)['equal'], (how, y)
+print('CLUEstering 2.14.0 native smoke passed (flat)', flush=True)
+PY
+
+OUTPUT="$P2_ROOT/$ARM"
+[[ -e "$OUTPUT" ]] && { echo "Refusing existing output: $OUTPUT"; exit 1; }
+if [[ "$ARM" == "pilot" ]]; then
+    "$benchmark_python" -u run.py clue-p2 --mode train --pilot-only \
+        --arms A0 A1 A2 A3 A4 A5 \
+        --source-run "$REF" --data-dir "$DATA" \
+        --output "$OUTPUT" --device cuda \
+        --forest-backend "$FOREST_BACKEND" --native auto \
+        --workers "${NCPUS:-4}" --cpu-threads "${NCPUS:-4}"
+else
+    "$benchmark_python" -u run.py clue-p2 --mode train \
+        --arm "$ARM" \
+        --source-run "$REF" --data-dir "$DATA" \
+        --output "$OUTPUT" --device cuda \
+        --forest-backend "$FOREST_BACKEND" --native auto \
+        --retune-trials 64 --workers "${NCPUS:-4}" \
+        --cpu-threads "${NCPUS:-4}"
+fi
+printf 'P2 output: %s\n' "$OUTPUT"
