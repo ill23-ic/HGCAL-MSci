@@ -1,59 +1,159 @@
-# HGCAL MSci
+# HGCAL shower clustering
 
-Transformer and DynamicEdgeConv research, with the inherited Devin work kept separately.
+Compare learned layer-cluster embeddings and clustering methods for HGCAL.
+Choose a workflow by its input and operation:
 
-| Folder | Contents | Start here |
+| Workflow | What it does | Code |
 |---|---|---|
-| [`current/`](current/) | Our encoder benchmark, next-experiment pipeline, raw CaloEmbed baseline and hard-CLUE pilot | [Current work guide](current/README.md) |
-| [`devin/`](devin/) | Earlier lab/evaluation framework, original wrapper, handoffs and historical notebook | [Inherited workflow](devin/README.md) |
+| **Embedding benchmark** | Compare Transformer, DynamicEdgeConv and Max GeoTransformer embeddings; evaluate average-linkage and CLUE readouts; includes pure-CLUE controls | [workflows/embedding_benchmark/](workflows/embedding_benchmark/) |
+| **Raw CLUE baseline** | Run pinned external CaloEmbed CLUE on raw HDF5 coordinates, without training | [workflows/raw_clue_baseline/](workflows/raw_clue_baseline/) |
+| **Learned coordinates + CLUE** | Train local-attention 3D coordinates with margin loss, then cluster with hard CLUE | [workflows/learned_coordinates_clue/](workflows/learned_coordinates_clue/) |
 
-## Current experiments
+## Start here
 
-The main workflow is [`current/attention_edgeconv_benchmark/`](current/attention_edgeconv_benchmark/).
-Read [COMPLETE_RUNS.md](current/attention_edgeconv_benchmark/docs/COMPLETE_RUNS.md) for the current
-experiment menus, resume rules and resource pilot, and
-[RUN_IMPLEMENTATION_AUDIT.md](current/attention_edgeconv_benchmark/docs/RUN_IMPLEMENTATION_AUDIT.md)
-for implementation and verification limits.
-
-From the repository root, using an existing environment:
+From repository root, using an existing suitable environment:
 
 ```bash
-cd current/attention_edgeconv_benchmark
-python run.py experiments --help
-python run.py test -v
+python run.py --help
+python run.py embedding --help
+python run.py embedding train-pair --help
+python run.py embedding uncapped-sweep --help
+python run.py raw-clue --help
+python run.py learned-clue --help
+python run.py embedding test -v
 ```
 
-The benchmark is self-contained. The older [raw baseline](current/baseline/README.md)
-and [hard-CLUE pilot](current/pilot/README.md) still reuse utilities in
-`current/hgcal_lab/`; their entry points load that dependency explicitly:
+The root menu needs only standard-library Python. Each workflow needs its recorded
+dependencies; opening help does not install them. The launcher preserves your
+working directory: relative input/output paths are relative to where you launch
+it. Existing PBS/source-release recipes start from workflows/embedding_benchmark/.
+
+## Repository map
+
+```text
+HGCAL-MSci/
+├── run.py                          # One workflow menu
+├── hgcal/
+│   ├── data/
+│   └── metrics/
+├── workflows/
+│   ├── embedding_benchmark/         # Main encoder/readout comparisons
+│   ├── raw_clue_baseline/           # Raw HDF5 coordinates → external CLUE
+│   └── learned_coordinates_clue/    # Local attention → 3D coordinates → CLUE
+├── archive/
+│   ├── grouping_lab/
+│   │   ├── hgcal_lab/
+│   │   └── hgcal_eval/
+│   ├── clueeee_reproduction/       # Original wrapper, historical notebook and notes
+│   └── grouping_lab_experiments/   # Earlier development-machine scripts
+└── docs/                           # Code map, development history and path maps
+```
+
+The embedding benchmark has its own models, data, training and metrics. The raw
+and learned-coordinate workflows now use hgcal/data/; their prediction-store and
+local-attention code live inside the respective workflow. archive/grouping_lab/hgcal_lab/ and
+archive/grouping_lab/hgcal_eval/ remain intact for the historical grouping-lab command. Existing
+workflow evaluators still have different scientific contracts. See the [code map](docs/CODE_MAP.md)
+for dependencies and [development history](docs/DEVELOPMENT_HISTORY.md) for build
+versus commit dates.
+
+## Shared metrics
+
+The new root [hgcal/metrics/](hgcal/metrics/) package contains callable partition,
+shower-matching, energy and embedding metrics. Raw CLUE uses its CaloEmbed-equivalent
+scorers; learned coordinates uses its pair metrics; new Max/pure-CLUE comparisons
+use its benchmark-compatible scores. Historical results and frozen source releases
+retain their original implementations. The 13 controlled-resume sources and
+P0/P1/P2 release callers are deliberately preserved byte-for-byte. No environment installation is required when calling it from
+repository root with the existing NumPy/SciPy environment.
+
+```python
+from hgcal.metrics import evaluate_event
+
+result = evaluate_event(truth, reco, lc_energy, truth_cut=0.7, reco_cut=0.5)
+```
+
+Save `result['metrics_version']` and `result['protocol']` with the metric values.
+The return also contains per-truth fragmentation and per-reco mixing tables.
+These tables contain NumPy values; use the workflow's array-aware result writer.
+This interface scores a single event; it does not select or tune a readout.
+
+- `partition.py`: ARI and pair precision/recall/F1; choose singleton or grouped
+  rejected labels for ARI and `none`, `nan` or `zero` for undefined partition
+  scores. Pair scores never count rejected LCs as positive pairs.
+- `matching.py`: benchmark one-to-one matching, maximising eligible cardinality
+  then shared energy, plus the legacy 70% and squared-energy scores. Matching
+  uses only truth-labelled LC energy. The compatibility `event_metrics()` and
+  `summary.summarize()` keep the benchmark's original field names; the public
+  interface prefixes matching and legacy score names with `benchmark_`.
+- `caloembed.py`: independently implemented CaloEmbed recipe. Its purity uses
+  squared-energy overlap and a strict score threshold. Efficiency combines
+  all qualifying reco objects pointing to each CP and uses that CP's retained
+  LC energy as denominator. Pass the complete `cp_energies` vector, including
+  CPs with no LCs, and valid nonnegative CP indices for every LC. The public
+  interface includes `caloembed_` scores only when this vector is supplied.
+- `energy.py`: truth-group-averaged completeness/contamination on labelled LCs,
+  fragmentation/mixing, energy-attribution ceiling and rejected energy with an
+  explicit all-LC or labelled-LC denominator. Effective fragment counts are
+  conditional on assigned energy; interpret them with assigned fractions.
+- `embedding.py`: deterministic pair sampling, cosine ROC AUC and nearest-neighbour
+  diagnostics. Recall@k preserves the input dtype and uses a `1e-12` norm floor.
+  kNN purity uses float64 and replaces zero norms only by default.
+- `summary.py`: event means, pooled count ratios, benchmark-compatible summaries
+  and paired event bootstrap. Pairing aligns unique, source-qualified `event_id`
+  values and requires matching `source_sha256` and `selection_digest` fields.
+  IDs accept integers, nonempty strings and nonempty tuples or their JSON list
+  equivalents. Differences are right minus left. Scores must be finite.
+
+Parity tests compare against the frozen benchmark, historical grouping metrics,
+fragmentation and the clean pinned external CaloEmbed checkout:
 
 ```bash
-python current/run_baseline.py --help
-python current/run_pilot.py --help
+python -m unittest discover -s tests/metrics -v
 ```
 
-## Layout and provenance
+CaloEmbed parity is skipped if the external checkout is absent. Set
+`CALOEMBED_PATH` to its location to require the upstream comparison locally.
+If found, a wrong commit or tracked modification fails the tests. No upstream
+implementation is bundled. All six benchmark core hashes are checked in the
+suite; historical sources and average-linkage readout code remain in place.
+New benchmark releases include and hash `hgcal/` and can be built with standard-library
+Python. P2 and the comparison index can load the benchmark reference without the
+shared package. Max average-linkage evaluation and pure-CLUE historical replay
+use frozen benchmark scorers.
 
-The 27 November 2026 reorganisation groups work by workflow and project history.
-`devin/` means inherited material, not a claim that every line was authored by Devin.
-Those utilities include later fixes, including the pilot's optional unnormalised output.
-`current/` includes the November 8 baseline/pilot as well as the later benchmark.
-Git history retains the original paths; commit `3e64c5e` is the complete pre-cleanup layout.
+## Extracted data and workflow dependencies
 
-The move map and pre-edit file hashes are in [current/REORGANISATION.csv](current/REORGANISATION.csv).
-On 30 November 2026 `devin/hgcal_lab/` and `devin/hgcal_eval/` moved to `current/`;
-that CSV keeps their 27 November paths.
-Historical report contents are preserved. The benchmark's later internal cleanup is
-recorded in [its own path map](current/attention_edgeconv_benchmark/docs/REORGANISATION.csv);
-its six pinned core source files remain unchanged. Source manifests
-from older runs remain descriptions of their original checkout, not this reorganised tree.
+`hgcal/data/contract.py` preserves the original lab data contract byte for byte.
+`hgcal/data/manifest.py` preserves the `hgcal_lab.selection` RNG namespace and
+manifest format, and checks the recorded source hash when the input supplies one.
+Raw and learned-coordinate launchers no longer add or import the old packages.
+The raw workflow owns `prediction_store.py`; the learned workflow owns
+`local_attention.py` including its kNN helper. Both workflows now include
+`hgcal/metrics/` in source provenance and transfer closures. Historical package copies remain
+unchanged; encoder state dictionaries and prediction shard formats stay compatible.
+New raw prediction indexes identify the actual upstream scoring protocol rather
+than claiming that grouping-lab ARI was computed.
 
-Existing `local/`, `.venv/`, data, checkpoints and results remain at their existing
-locations and are excluded from Git. No HPC directory was reorganised or synchronised.
-Do not apply this layout over an HPC working tree or existing run output; use a new
-checkout or the documented source-only release workflow.
+`python -m unittest discover -s tests -v` checks data/manifests, old/new store
+cross-reading, exact encoder outputs and gradients, and isolated source closures
+for both workflows. Closure tests export only the paths returned by each runner's
+`source_files()` into a temporary directory, then run help without the original
+checkout or historical packages. Fresh transfers must include `hgcal/__init__.py`,
+`hgcal/data/` and `hgcal/metrics/` alongside the workflow and root launcher.
+New benchmark releases include the full `hgcal/` source closure; frozen callers
+and existing release archives retain their original implementations.
 
-For the inherited wrapper, submit from repository root with `qsub devin/submit.pbs`
-or invoke `python devin/train.py --help`. Its default runtime/config/output paths
-still use repository-root `local/`. Inherited documents retain dated commands and
-environment recipes; they are historical guidance, not a request to install anything.
+## Naming and preservation
+
+Name workflows by operation, libraries by responsibility and configurations by
+the factor varied. Dates and authorship belong in history/provenance records.
+The old current/ and devin/ source categories are replaced by the functional
+layout above. See the [1 December path map](docs/history/layout_2026-12-01.csv).
+
+Dated reports, notebooks, run identities and pinned core sources retain their
+contents. Ignored environments/runtime material stay in their original locations;
+leftover ignored directories under old paths are not alternate source trees.
+Nothing moved on HPC. Historical remote paths still identify existing runs.
+Deploy a new source-only release or checkout rather than overwriting an HPC
+working directory or saved campaign.

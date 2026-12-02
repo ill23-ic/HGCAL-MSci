@@ -1,0 +1,49 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -N clue_p0_pilot
+#PBS -l select=1:ncpus=4:mem=16gb
+#PBS -l walltime=02:00:00
+#PBS -j oe
+# CPU-only CLUE P0 pilot over the archived pure-and-controls export.
+# Submit with: qsub -v CODE_DIR=...,RUN_DIR=...,OUTPUT=... run_clue_p0_pilot.pbs
+set -eo pipefail
+if ! type module >/dev/null 2>&1; then source /etc/profile; fi
+cd "${PBS_O_WORKDIR:?}"
+CODE_DIR="${CODE_DIR:?Set CODE_DIR to the released benchmark directory}"
+cd "$CODE_DIR"
+export HGCAL_CLUE_SITE="${HGCAL_CLUE_SITE:-/rds/general/user/ill23/home/HGCAL/builds/cluestering-2.14.0/build-48448.pbs-8-cpuonly-20261128T030852Z/site}"
+export RUN_DIR="${RUN_DIR:-$HOME/HGCAL/attention_edgeconv_benchmark/results/four-family-20261128a/pure-and-controls}"
+export OUTPUT="${OUTPUT:-$HOME/HGCAL/attention_edgeconv_benchmark/results/clue-p0-$(date -u +%Y%m%dT%H%M%SZ)-${PBS_JOBID%%.*}}"
+[[ -f "${HGCAL_CLUE_SITE%/site}/BUILD_PASS.json" ]] || { echo "Missing CLUE build verification: ${HGCAL_CLUE_SITE%/site}/BUILD_PASS.json"; exit 1; }
+if [[ -e "$OUTPUT" ]]; then echo "Refusing existing output: $OUTPUT"; exit 1; fi
+[[ -d "$RUN_DIR" ]] || { echo "Missing archived route directory: $RUN_DIR"; exit 1; }
+source scripts/hpc/setup_cx3.sh
+load_benchmark_environment check
+module load Boost/1.82.0-GCC-12.3.0
+export PYTHONPATH="$HGCAL_CLUE_SITE${PYTHONPATH:+:$PYTHONPATH}"
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
+sha256sum --quiet -c SHA256SUMS
+# Preflight: versions, CLUEstering 2.14.0 import, two separated clouds natively.
+"$benchmark_python" -u - <<'PY'
+import sys
+sys.path.insert(0, 'src')
+import platform
+import numpy as np
+import scipy
+from importlib.metadata import version
+import CLUEstering
+print(f"python {platform.python_version()} | numpy {np.__version__} | "
+      f"scipy {scipy.__version__} | CLUEstering {version('CLUEstering')}")
+assert version('CLUEstering') == '2.14.0', version('CLUEstering')
+assert 'cpu serial' in CLUEstering.backends, CLUEstering.backends
+from clue_reference import native_labels
+x = np.array([[0, 0, 0], [.05, 0, 0], [.1, 0, 0],
+              [5, 0, 0], [5.05, 0, 0], [5.1, 0, 0]], dtype=np.float32)
+y, how = native_labels(x, np.ones(6, dtype=np.float32), .2, .5, 1.4, .6)
+assert (y >= 0).all() and (y[:3] == y[0]).all() and (y[3:] == y[3]).all() \
+    and y[0] != y[3], (how, y)
+print(f'CLUEstering 2.14.0 native smoke passed ({how}): {y}', flush=True)
+PY
+"$benchmark_python" -u run.py clue-p0 --run-dir "$RUN_DIR" \
+    --route transformer_clue --output "$OUTPUT" --diagnose pilot
+printf 'P0 pilot output: %s\n' "$OUTPUT"
