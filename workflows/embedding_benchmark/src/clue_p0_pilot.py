@@ -32,6 +32,8 @@ def stable_seed(purpose, seed, event_id):
 ROUTES = ('transformer_clue', 'pure_clue', 'edgeconv_clue')
 TRUTH_CUT, RECO_CUT = 0.7, 0.5
 EXPECTED_MEAN_EVENT_ARI = 0.43407390018849373
+ARCHIVED_TRANSFORMER_EVENTS = 1200
+ARCHIVED_MANIFEST_SHA256 = 'bfa7a8e3554d45ef24fe7f7b5570c5e9a462aa89b2d7098e06f2755933a0b29b'
 FROZEN_TRANSFORMER_PARAMETERS = dict(dc=0.08, rhoc=0.5, do=0.56, dm=0.24,
                                      metric='euclidean')
 ARI_ATOL = 1e-9
@@ -50,6 +52,7 @@ def identity_stage(run_dir, route, n_events, skip_export):
     """Hash/provenance checks plus per-NPZ cross-route identity."""
     checks = []
     export = None
+    manifest_sha256 = None
 
     def check(name, ok, detail=''):
         checks.append(dict(check=name, ok=bool(ok), detail=str(detail)))
@@ -66,8 +69,9 @@ def identity_stage(run_dir, route, n_events, skip_export):
             check('FROZEN_CLUE.json sha256', frozen.is_file()
                   and sha256(frozen) == artifacts.get('FROZEN_CLUE.json'))
             manifest = run_dir / 'manifest.json.gz'
+            manifest_sha256 = sha256(manifest) if manifest.is_file() else None
             check('manifest.json.gz sha256', manifest.is_file()
-                  and sha256(manifest) == run_json.get('reference_manifest_sha256'))
+                  and manifest_sha256 == run_json.get('reference_manifest_sha256'))
             export_path = run_dir / route / 'EXPORT.json'
             check('EXPORT.json sha256', export_path.is_file()
                   and sha256(export_path) == artifacts.get(f'{route}/EXPORT.json'))
@@ -125,13 +129,21 @@ def identity_stage(run_dir, route, n_events, skip_export):
                   else (FROZEN_TRANSFORMER_PARAMETERS if route == 'transformer_clue' else None))
     result = dict(status='ok' if ok else 'failed', checks=checks,
                   skip_export_hashes=bool(skip_export),
+                  manifest_sha256=manifest_sha256,
                   checkpoint_sha256=(export or {}).get('timing', {}).get('checkpoint_sha256'),
                   parameters=parameters, available_routes=available)
     return result
 
 
-def replay_stage(events, params, method):
-    """Native rerun vs archived reco labels plus ARI recomputation."""
+def _archive_expected_ari(route, n_events, n_available, manifest_sha256):
+    if (route == 'transformer_clue' and n_events == n_available == ARCHIVED_TRANSFORMER_EVENTS
+            and manifest_sha256 == ARCHIVED_MANIFEST_SHA256):
+        return EXPECTED_MEAN_EVENT_ARI
+    return None
+
+
+def replay_stage(events, params, method, *, archive_expected_ari=None):
+    """Compare native and stored partitions and ARI on the same events."""
     rows, native = [], []
     used = set()
     for i, event in enumerate(events):
@@ -151,15 +163,24 @@ def replay_stage(events, params, method):
                          bijective=same['bijective'], equal=same['equal'],
                          ari_native=ari_native, ari_stored=ari_stored))
     aris = [r['ari_native'] for r in rows if r['ari_native'] is not None]
+    stored_aris = [r['ari_stored'] for r in rows if r['ari_stored'] is not None]
     mean_ari = float(np.mean(aris)) if aris else None
-    all_equal = all(r['equal'] for r in rows)
-    ari_match = (mean_ari is not None
-                 and abs(mean_ari - EXPECTED_MEAN_EVENT_ARI) <= ARI_ATOL)
-    summary = dict(status='match' if all_equal and ari_match else 'mismatch',
+    mean_stored_ari = float(np.mean(stored_aris)) if stored_aris else None
+    all_equal = bool(rows) and all(r['equal'] for r in rows)
+    ari_match = mean_ari == mean_stored_ari or (
+        mean_ari is not None and mean_stored_ari is not None
+        and abs(mean_ari - mean_stored_ari) <= ARI_ATOL)
+    archive_match = None
+    if archive_expected_ari is not None:
+        archive_match = mean_ari is not None and abs(mean_ari - archive_expected_ari) <= ARI_ATOL
+    passed = all_equal and ari_match and archive_match is not False
+    summary = dict(status='match' if passed else 'mismatch',
                    native_method=sorted(used), events=len(rows),
                    partitions_equal_events=int(sum(r['equal'] for r in rows)),
                    ari_events=len(aris), mean_event_ari=mean_ari,
-                   expected_mean_event_ari=EXPECTED_MEAN_EVENT_ARI,
+                   expected_mean_event_ari=mean_stored_ari,
+                   archive_expected_mean_event_ari=archive_expected_ari,
+                   archive_ari_match=archive_match,
                    ari_atol=ARI_ATOL, ari_match=ari_match,
                    all_partitions_equal=all_equal)
     return rows, summary, native
@@ -352,7 +373,6 @@ def run(args):
     identity = identity_stage(run_dir, args.route, n_events, args.skip_export_hashes)
     write_json(output / 'identity.json', clean_json(identity))
     timings['identity_seconds'] = perf_counter() - t0
-    status = 'ok'
     summary = dict(status='ok', route=args.route, run_dir=str(run_dir),
                    events_available=n_available, events_used=n_events,
                    skip_export_hashes=bool(args.skip_export_hashes),
@@ -377,7 +397,9 @@ def run(args):
     timings['load_seconds'] = perf_counter() - t0
 
     t0 = perf_counter()
-    replay_rows, replay_summary, native = replay_stage(events, params, args.native)
+    archive_expected_ari = _archive_expected_ari(args.route, n_events, n_available, identity['manifest_sha256'])
+    replay_rows, replay_summary, native = replay_stage(
+        events, params, args.native, archive_expected_ari=archive_expected_ari)
     write_csv(output / 'historical_replay_events.csv', replay_rows)
     write_json(output / 'historical_replay.json', clean_json(replay_summary))
     timings['historical_replay_seconds'] = perf_counter() - t0
@@ -408,7 +430,9 @@ def run(args):
                              params, ref_results, output)
     timings['diagnostics_seconds'] = perf_counter() - t0
 
-    summary.update(status='ok' if not diag['parity_failed_excluded'] else 'partial',
+    replay_failed = replay_summary['status'] != 'match'
+    status = 'replay_mismatch' if replay_failed else ('partial' if diag['parity_failed_excluded'] else 'ok')
+    summary.update(status=status,
                    identity=identity['status'], replay=replay_summary['status'],
                    native_method=replay_summary['native_method'],
                    parity=parity_summary, diagnostics=diag,
@@ -419,7 +443,7 @@ def run(args):
                    reference_only_fields=list(REFERENCE_ONLY_FIELDS),
                    timings=timings, total_seconds=perf_counter() - started)
     write_json(output / 'SUMMARY.json', clean_json(summary))
-    return 0
+    return int(replay_failed)
 
 
 def main():

@@ -83,6 +83,31 @@ def primary_roots(res, truth, energy):
     return primary
 
 
+def _root_repair_links(is_seed, truth, primary):
+    """Collapse each cycle of proposed seed links at its lowest-index seed."""
+    links = {}
+    for seed in map(int, np.flatnonzero(is_seed)):
+        target = primary.get(int(truth[seed]))
+        if target is not None and target != seed:
+            links[seed] = target
+
+    visited = set()
+    collapsed = 0
+    for seed in list(links):
+        path = {}
+        node = seed
+        while node in links and node not in visited and node not in path:
+            path[node] = len(path)
+            node = links[node]
+        if node in path:
+            cycle_start = path[node]
+            retained = min(seed for seed, position in path.items() if position >= cycle_start)
+            del links[retained]
+            collapsed += 1
+        visited.update(path)
+    return links, collapsed
+
+
 def analyse_event(points, weights, truth, energy, dc, rhoc, do, dm, *,
                   result=None, truth_cut=0.7, reco_cut=0.5,
                   fragment_cut=0.05, chunk=512):
@@ -101,6 +126,7 @@ def analyse_event(points, weights, truth, energy, dc, rhoc, do, dm, *,
     cand_idx, cand_dist = candidate_links(pts, rho, eff, chunk)
     cross, subtype = link_subtypes(res, truth, cand_idx)
     primary = primary_roots(res, truth, energy)
+    root_repair_links, root_cycles_collapsed = _root_repair_links(is_seed, truth, primary)
     seeds_own = {int(s): int((is_seed & (truth == s)).sum())
                  for s in np.unique(truth[known])}
 
@@ -183,6 +209,7 @@ def analyse_event(points, weights, truth, energy, dc, rhoc, do, dm, *,
                  cross_missing=int((subtype == 'missing_same_truth_parent').sum()),
                  cross_unknown=int((subtype == 'unknown_parent').sum()),
                  seeds=int(is_seed.sum()), rejected_roots=int(rejected.sum()),
+                 root_repair_cycles_collapsed=root_cycles_collapsed,
                  extra_seed_roots=int(sum(max(0, v - 1) for v in seeds_own.values())),
                  showers_no_seed=int(sum(1 for v in primary.values() if v is None)))
 
@@ -204,12 +231,8 @@ def analyse_event(points, weights, truth, energy, dc, rhoc, do, dm, *,
                 members, dist = cand_idx[i][same], cand_dist[i][same]
                 new_parent[i] = _native_pick(dist, rho, members)
         if kind in ('R_root', 'R_all'):
-            for s, p in primary.items():
-                if p is None:
-                    continue
-                for r in np.flatnonzero(is_seed & (truth == s)):
-                    if int(r) != p:
-                        new_parent[r] = p
+            for seed, target in root_repair_links.items():
+                new_parent[seed] = target
         if kind in ('R_rejected', 'R_all'):
             for r in np.flatnonzero(rejected & known):
                 p = primary.get(int(truth[r]))

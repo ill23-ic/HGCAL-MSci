@@ -7,6 +7,10 @@ cd "$CODE"
 export HGCAL_PYTHON="${HGCAL_PYTHON:-$HOME/HGCAL/HGCAL-MSci/local/venv/bin/python}"
 [[ -x "$HGCAL_PYTHON" ]] || { echo 'Missing existing HPC interpreter'; exit 1; }
 sha256sum --quiet -c SHA256SUMS
+if [[ ! -f src/clue_comparison_runs.py && ! -f src/four_model_runs.py ]]; then
+    echo 'Missing four-model benchmark module in selected release' >&2
+    exit 1
+fi
 export CALO="${HGCAL_CALOEMBED:-$HOME/HGCAL/CaloEmbed}"
 [[ "$(git -C "$CALO" rev-parse HEAD)" == e4eeb293a71e35a403884183c32b0d2e194581d4 ]] || { echo 'Missing/wrong CaloEmbed checkout: set HGCAL_CALOEMBED to the verified existing checkout'; exit 1; }
 [[ -z "$(git -C "$CALO" status --porcelain --untracked-files=no)" ]] || { echo 'Tracked upstream files modified; preserve and investigate'; exit 1; }
@@ -39,9 +43,12 @@ case "$FOUR_STAGE" in
     # Test the real native API and two separated clouds BEFORE reading detector data.
     "$benchmark_python" -u - <<'PY'
 import sys
+from importlib import import_module
+from pathlib import Path
 sys.path.insert(0,'src')
 import numpy as np
-from clue_comparison_runs import native_clue
+module = 'clue_comparison_runs' if Path('src/clue_comparison_runs.py').is_file() else 'four_model_runs'
+native_clue = import_module(module).native_clue
 x=np.array([[0,0,0],[.05,0,0],[.1,0,0],[5,0,0],[5.05,0,0],[5.1,0,0]],dtype=np.float32)
 for metric in ('euclidean','weighted_chebyshev'):
     p=dict(dc=.2,rhoc=.5,do=1.4,dm=.6,metric=metric)

@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 
-from clue_diagnostics import analyse_event
+from clue_diagnostics import _root_repair_links, analyse_event
 from clue_p0_pilot import assign_strata, stable_seed
 
 
@@ -200,6 +200,25 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(repaired[0], repaired[2])
         self.assertNotEqual(repaired[0], repaired[1])
         self.assertGreater(repaired.shape[0], 0)
+
+    def test_crossed_primary_seeds_collapse_two_and_three_root_cycles(self):
+        for n_seeds in (2, 3):
+            with self.subTest(n_seeds=n_seeds):
+                x = [5 * seed + dx for seed in range(n_seeds) for dx in (0, -.05, .05)]
+                points = np.column_stack((x, np.zeros((len(x), 2)))).astype(np.float32)
+                energy = np.tile([.7, .5, .5], n_seeds)
+                truth = np.array([label for seed in range(n_seeds)
+                                  for label in (seed, (seed - 1) % n_seeds, (seed - 1) % n_seeds)])
+                out = analyse_event(points, energy, truth, energy, .06, 1., .4, .2)
+                primary = {row['truth_id']: row['primary_root'] for row in out['showers']}
+                self.assertEqual(primary, {s: 3 * ((s + 1) % n_seeds) for s in range(n_seeds)})
+                links, collapsed = _root_repair_links(out['result']['is_seed'], truth, primary)
+                self.assertEqual(links, {3 * s: primary[s] for s in range(1, n_seeds)})
+                self.assertEqual(collapsed, 1)
+                self.assertEqual(out['event']['root_repair_cycles_collapsed'], 1)
+                np.testing.assert_array_equal(out['result']['labels'], np.repeat(np.arange(n_seeds), 3))
+                for repair in ('R_root', 'R_all'):
+                    np.testing.assert_array_equal(out['repairs'][repair]['labels'], np.zeros(len(x)))
 
     def test_stable_seed_identical_to_data(self):
         out = torch_dependent_probe(
