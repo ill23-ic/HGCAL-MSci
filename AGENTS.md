@@ -1,20 +1,21 @@
-# Repository layout
+# Repository working instructions
 
-- Active benchmark code and tests: `current/attention_edgeconv_benchmark/`.
-- Earlier current-work baselines: `current/baseline/`, `current/pilot/`,
-  `current/run_baseline.py`, `current/run_pilot.py`.
-- Shared baseline/pilot utilities: `current/hgcal_lab/` and `current/hgcal_eval/`,
-  moved from `devin/` on 30 November 2026. Keep them side by side; `hgcal_lab`
-  locates `hgcal_eval` by relative path.
-- Inherited handoff notes and earlier scripts: `devin/`.
-- Ignored repository-root `local/`, environments, outputs and historical artifacts
-  must remain in place. The inherited wrapper keeps its defaults rooted there.
-- Do not infer HPC paths from this local layout. No remote migration is implied.
-- Preserve dated report contents and source snapshots. See root README and
-  `current/REORGANISATION.csv` for the 27 November 2026 path map.
+- Start with README.md and docs/CODE_MAP.md. Name workflows by their operation.
+- Main application: workflows/embedding_benchmark/ (follow its AGENTS.md).
+- Raw external CaloEmbed adapter: workflows/raw_clue_baseline/.
+- Margin-trained coordinates plus hard CLUE: workflows/learned_coordinates_clue/.
+- Shared libraries: shared/hgcal_lab/ and shared/hgcal_eval/. Keep them siblings;
+  hgcal_lab locates hgcal_eval by relative path. Preserve Python import identities.
+- Historical wrapper/notes: archive/clueeee_reproduction/. Development-machine
+  scripts: archive/grouping_lab_experiments/. Preserve dated reports, notebook
+  outputs, historical maps and immutable scientific run evidence.
+- Root run.py is the workflow menu; options pass through without changing cwd.
+- Do not move ignored local/, environments, caches, data, results or snapshots.
+  The original wrapper keeps its defaults under repository-root local/.
+- No remote migration follows from this layout. Preserve historical remote paths.
+- Inspect Git status and preserve local changes. Do not commit or push unless asked.
+- Path maps: docs/history/layout_2026-12-01.csv followed by
+  docs/history/naming_refinement_2026-12-01.csv. See docs/CODE_MAP.md.
+- Follow the parent workspace's reporting requirements.
 
-Run benchmark checks with the existing interpreter, without installing packages:
-`python current/attention_edgeconv_benchmark/run.py test -v`.
-Inside the benchmark, runtime source is in `src/`, plans in `configs/`, tests in
-`tests/`, PBS helpers in `scripts/hpc/` and guides in `docs/`.
-Follow the parent workspace's project-management reporting requirements.
+Use an existing interpreter: python run.py embedding test -v.

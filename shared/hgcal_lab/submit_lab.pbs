@@ -1,0 +1,21 @@
+#!/bin/bash
+#PBS -N hgcal_lab
+#PBS -l select=1:ncpus=4:mem=32gb:ngpus=1:gpu_type=A100
+#PBS -l walltime=06:00:00
+#PBS -j oe
+# Independent lab run (Isaac's code, no CLUEEEE modules). Submit from HGCAL-MSci with hgcal_lab/ and hgcal_eval/
+# unpacked beside it. Env knobs: HGCAL_LAB_EPOCHS (30), HGCAL_LAB_MAXNODES (0 = full events), HGCAL_LAB_ROUTES,
+# HGCAL_DEVICE (cuda; set cpu for smoke), HGCAL_LAB_EXTRA (extra run_rcs.py args, e.g. "--no-test --max-events 50").
+set -euo pipefail
+cd "${PBS_O_WORKDIR:?submit with qsub from HGCAL-MSci}"
+module load "${HGCAL_MODULE-PyTorch/2.1.2-foss-2023a-CUDA-12.1.1}"
+PYTHON_BIN="${HGCAL_PYTHON:-$PWD/local/venv/bin/python}"
+"$PYTHON_BIN" -c "import numpy, scipy, torch" 2>/dev/null || {
+  echo "PREFLIGHT FAIL: $PYTHON_BIN lacks numpy/scipy/torch; fix the venv on a login node" >&2; exit 1; }
+export PYTHONUNBUFFERED=1 OMP_NUM_THREADS=4
+RUN="local/runs/lab_$(date -u +%Y%m%dT%H%M%SZ)"
+echo "Job ${PBS_JOBID:-?} $(date -u) host $(hostname) gpu: $(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null || echo none)"
+"$PYTHON_BIN" shared/hgcal_lab/run_rcs.py --data-dir "${HGCAL_DATA_DIR:-$HOME/HGCAL/CLUEEEE/closeby_layer_clusters}" --run-dir "$RUN" \
+  --device "${HGCAL_DEVICE:-cuda}" \
+  --epochs "${HGCAL_LAB_EPOCHS:-30}" --max-nodes "${HGCAL_LAB_MAXNODES:-0}" --routes "${HGCAL_LAB_ROUTES:-g0,dec,dec_static,attention,dec_oc}" \
+  ${HGCAL_LAB_EXTRA:-}

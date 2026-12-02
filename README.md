@@ -1,59 +1,67 @@
-# HGCAL MSci
+# HGCAL shower clustering
 
-Transformer and DynamicEdgeConv research, with the inherited Devin work kept separately.
+Compare learned layer-cluster embeddings and clustering methods for HGCAL.
+Choose a workflow by its input and operation:
 
-| Folder | Contents | Start here |
+| Workflow | What it does | Code |
 |---|---|---|
-| [`current/`](current/) | Our encoder benchmark, next-experiment pipeline, raw CaloEmbed baseline and hard-CLUE pilot | [Current work guide](current/README.md) |
-| [`devin/`](devin/) | Earlier lab/evaluation framework, original wrapper, handoffs and historical notebook | [Inherited workflow](devin/README.md) |
+| **Embedding benchmark** | Compare Transformer, DynamicEdgeConv and Max GeoTransformer embeddings; evaluate average-linkage and CLUE readouts; includes pure-CLUE controls | [workflows/embedding_benchmark/](workflows/embedding_benchmark/) |
+| **Raw CLUE baseline** | Run pinned external CaloEmbed CLUE on raw HDF5 coordinates, without training | [workflows/raw_clue_baseline/](workflows/raw_clue_baseline/) |
+| **Learned coordinates + CLUE** | Train local-attention 3D coordinates with margin loss, then cluster with hard CLUE | [workflows/learned_coordinates_clue/](workflows/learned_coordinates_clue/) |
 
-## Current experiments
+## Start here
 
-The main workflow is [`current/attention_edgeconv_benchmark/`](current/attention_edgeconv_benchmark/).
-Read [COMPLETE_RUNS.md](current/attention_edgeconv_benchmark/docs/COMPLETE_RUNS.md) for the current
-experiment menus, resume rules and resource pilot, and
-[RUN_IMPLEMENTATION_AUDIT.md](current/attention_edgeconv_benchmark/docs/RUN_IMPLEMENTATION_AUDIT.md)
-for implementation and verification limits.
-
-From the repository root, using an existing environment:
+From repository root, using an existing suitable environment:
 
 ```bash
-cd current/attention_edgeconv_benchmark
-python run.py experiments --help
-python run.py test -v
+python run.py --help
+python run.py embedding --help
+python run.py embedding train-pair --help
+python run.py embedding uncapped-sweep --help
+python run.py raw-clue --help
+python run.py learned-clue --help
+python run.py embedding test -v
 ```
 
-The benchmark is self-contained. The older [raw baseline](current/baseline/README.md)
-and [hard-CLUE pilot](current/pilot/README.md) still reuse utilities in
-`current/hgcal_lab/`; their entry points load that dependency explicitly:
+The root menu needs only standard-library Python. Each workflow needs its recorded
+dependencies; opening help does not install them. The launcher preserves your
+working directory: relative input/output paths are relative to where you launch
+it. Existing PBS/source-release recipes start from workflows/embedding_benchmark/.
 
-```bash
-python current/run_baseline.py --help
-python current/run_pilot.py --help
+## Repository map
+
+```text
+HGCAL-MSci/
+├── run.py                          # One workflow menu
+├── workflows/
+│   ├── embedding_benchmark/         # Main encoder/readout comparisons
+│   ├── raw_clue_baseline/           # Raw HDF5 coordinates → external CLUE
+│   └── learned_coordinates_clue/    # Local attention → 3D coordinates → CLUE
+├── shared/
+│   ├── hgcal_lab/                  # Contracts, manifests, models and grouping tools
+│   └── hgcal_eval/                 # Earlier grouping metrics and result readers
+├── archive/
+│   ├── clueeee_reproduction/       # Original wrapper, historical notebook and notes
+│   └── grouping_lab_experiments/   # Earlier development-machine scripts
+└── docs/                           # Code map, development history and path maps
 ```
 
-## Layout and provenance
+The embedding benchmark has its own models, data, training and metrics. The other
+two workflows reuse shared/hgcal_lab/, which also uses shared/hgcal_eval/. Their
+evaluators have different scientific contracts. See the [code map](docs/CODE_MAP.md)
+for dependencies and [development history](docs/DEVELOPMENT_HISTORY.md) for build
+versus commit dates.
 
-The 27 November 2026 reorganisation groups work by workflow and project history.
-`devin/` means inherited material, not a claim that every line was authored by Devin.
-Those utilities include later fixes, including the pilot's optional unnormalised output.
-`current/` includes the November 8 baseline/pilot as well as the later benchmark.
-Git history retains the original paths; commit `3e64c5e` is the complete pre-cleanup layout.
+## Naming and preservation
 
-The move map and pre-edit file hashes are in [current/REORGANISATION.csv](current/REORGANISATION.csv).
-On 30 November 2026 `devin/hgcal_lab/` and `devin/hgcal_eval/` moved to `current/`;
-that CSV keeps their 27 November paths.
-Historical report contents are preserved. The benchmark's later internal cleanup is
-recorded in [its own path map](current/attention_edgeconv_benchmark/docs/REORGANISATION.csv);
-its six pinned core source files remain unchanged. Source manifests
-from older runs remain descriptions of their original checkout, not this reorganised tree.
+Name workflows by operation, libraries by responsibility and configurations by
+the factor varied. Dates and authorship belong in history/provenance records.
+The old current/ and devin/ source categories are replaced by the functional
+layout above. See the [1 December path map](docs/history/layout_2026-12-01.csv).
 
-Existing `local/`, `.venv/`, data, checkpoints and results remain at their existing
-locations and are excluded from Git. No HPC directory was reorganised or synchronised.
-Do not apply this layout over an HPC working tree or existing run output; use a new
-checkout or the documented source-only release workflow.
-
-For the inherited wrapper, submit from repository root with `qsub devin/submit.pbs`
-or invoke `python devin/train.py --help`. Its default runtime/config/output paths
-still use repository-root `local/`. Inherited documents retain dated commands and
-environment recipes; they are historical guidance, not a request to install anything.
+Dated reports, notebooks, run identities and pinned core sources retain their
+contents. Ignored environments/runtime material stay in their original locations;
+leftover ignored directories under old paths are not alternate source trees.
+Nothing moved on HPC. Historical remote paths still identify existing runs.
+Deploy a new source-only release or checkout rather than overwriting an HPC
+working directory or saved campaign.
