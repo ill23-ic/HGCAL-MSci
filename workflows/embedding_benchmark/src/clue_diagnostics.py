@@ -8,7 +8,7 @@ truth information the algorithm cannot see).
 """
 import numpy as np
 
-from clue_reference import distance_chunks, labels_from_forest, reference_clue
+from clue_reference import distance_chunks, labels_from_forest, reference_clue, terminals
 from latent_diagnostics import fragmentation
 from metrics import event_metrics
 
@@ -110,8 +110,8 @@ def _root_repair_links(is_seed, truth, primary):
 
 def analyse_event(points, weights, truth, energy, dc, rhoc, do, dm, *,
                   result=None, truth_cut=0.7, reco_cut=0.5,
-                  fragment_cut=0.05, chunk=512):
-    """Full mechanism attribution for one event. See module docstring."""
+                  fragment_cut=0.05, chunk=512, categories_only=False):
+    """Attribute LC mechanisms, optionally returning just the original LC rows."""
     pts = np.ascontiguousarray(points, dtype=np.float32)
     w = np.asarray(weights, dtype=np.float64)
     truth = np.asarray(truth, dtype=np.int64)
@@ -121,15 +121,16 @@ def analyse_event(points, weights, truth, energy, dc, rhoc, do, dm, *,
     parent, rho = res['parent'], res['rho']
     is_seed, rejected, root = res['is_seed'], res['is_rejected_root'], res['root']
     index = np.arange(n)
+    if result is not None:
+        if np.any(parent == index):
+            raise AssertionError('Parent forest contains a cycle')
+        if not np.array_equal(terminals(parent), root):
+            raise AssertionError('Supplied forest roots do not match parents')
     known = truth >= 0
     eff = _effective_distance(rho, rhoc, do, dm)
     cand_idx, cand_dist = candidate_links(pts, rho, eff, chunk)
     cross, subtype = link_subtypes(res, truth, cand_idx)
     primary = primary_roots(res, truth, energy)
-    root_repair_links, root_cycles_collapsed = _root_repair_links(is_seed, truth, primary)
-    seeds_own = {int(s): int((is_seed & (truth == s)).sum())
-                 for s in np.unique(truth[known])}
-
     category = np.array(['unknown_truth'] * n, dtype=object)
     first_error = np.full(n, -1)
     for i in np.lexsort((index, rho))[::-1]:
@@ -149,6 +150,21 @@ def analyse_event(points, weights, truth, energy, dc, rhoc, do, dm, *,
             category[i] = category[p]
             first_error[i] = first_error[p]
     final_root_truth_matches = truth[root] == truth
+
+    lcs = [dict(lc=int(i), truth=int(truth[i]), energy=float(energy[i]),
+                category=str(category[i]), label=int(res['labels'][i]),
+                parent=int(parent[i]), terminal=int(root[i]),
+                is_seed=bool(is_seed[i]), is_rejected_root=bool(rejected[i]),
+                first_error_node=int(first_error[i]),
+                final_root_truth_matches=bool(final_root_truth_matches[i]))
+           for i in range(n)]
+
+    if categories_only:
+        return dict(lcs=lcs)
+
+    root_repair_links, root_cycles_collapsed = _root_repair_links(is_seed, truth, primary)
+    seeds_own = {int(s): int((is_seed & (truth == s)).sum())
+                 for s in np.unique(truth[known])}
 
     order_asc = np.lexsort((index, rho))
     subtree_lcs = np.ones(n, dtype=np.int64)
@@ -212,14 +228,6 @@ def analyse_event(points, weights, truth, energy, dc, rhoc, do, dm, *,
                  root_repair_cycles_collapsed=root_cycles_collapsed,
                  extra_seed_roots=int(sum(max(0, v - 1) for v in seeds_own.values())),
                  showers_no_seed=int(sum(1 for v in primary.values() if v is None)))
-
-    lcs = [dict(lc=int(i), truth=int(truth[i]), energy=float(energy[i]),
-                category=str(category[i]), label=int(res['labels'][i]),
-                parent=int(parent[i]), terminal=int(root[i]),
-                is_seed=bool(is_seed[i]), is_rejected_root=bool(rejected[i]),
-                first_error_node=int(first_error[i]),
-                final_root_truth_matches=bool(final_root_truth_matches[i]))
-           for i in range(n)]
 
     base_parent = parent.copy()
     repairs = {}

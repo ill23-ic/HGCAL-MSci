@@ -316,6 +316,8 @@ def pooled_metrics(stats):
                 ari_events=len(aris), matching_efficiency=eff,
                 matching_purity=purity, f1=f1,
                 reco_truth_ratio=reco_labelled / truth_showers if truth_showers else None,
+                exact_count_rate=(sum(s['reco_labelled'] == s['truth_showers'] for s in stats)
+                                  / len(stats) if stats else None),
                 rejected_lcs=sum(s['rejected_lcs'] for s in stats),
                 rejected_energy_fraction=rejected_energy / total_energy if total_energy else None)
 
@@ -705,7 +707,7 @@ def collect_settings(inputs):
                     route=route, space=row['space'], weight=row['weight'],
                     kernel=(row['kernel'], tuple(json.loads(row['kernel_params']))),
                     params=dict(dc=row['dc'], rhoc=row['rhoc'], do=row['do'],
-                                dm=row['dm']), selections=[], sources=[],
+                                dm=row['dm']), selections=[], sources=[], selection_records=[],
                     calibration={k: row[k] for k in
                                  ('mean_event_ari', 'ari_events',
                                   'matching_efficiency', 'matching_purity', 'f1',
@@ -713,6 +715,8 @@ def collect_settings(inputs):
                                   'rejected_energy_fraction')})
             settings[key]['selections'].append(name)
             settings[key]['sources'].append(str(d))
+            settings[key]['selection_records'].append(
+                dict(stage=sel['job']['stage'], objective=name, source=str(d)))
     ordered = sorted(settings.values(),
                      key=lambda s: (s['route'], s['space'], s['weight'],
                                     s['kernel'][0], s['params']['dc'],
@@ -737,6 +741,7 @@ def bootstrap_deltas(setting_stats, frozen_stats, draws=BOOTSTRAP_DRAWS):
     truth = np.array([s['truth_showers'] for s in setting_stats])
     reco_s = np.array([s['reco_labelled'] for s in setting_stats])
     reco_f = np.array([f['reco_labelled'] for f in frozen_stats])
+    exact_delta = (reco_s == truth).astype(int) - (reco_f == truth).astype(int)
     idx = rng.integers(0, n, size=(draws, n))
     rows = []
 
@@ -765,6 +770,8 @@ def bootstrap_deltas(setting_stats, frozen_stats, draws=BOOTSTRAP_DRAWS):
         if pur_s is not None and pur_f is not None else None,
         f1=(f1_s - f1_f) if f1_s is not None and f1_f is not None else None)
 
+    observed['exact_count_rate'] = float(exact_delta.mean())
+
     def ratio(num, den):
         return np.divide(num, den, out=np.full(draws, np.nan), where=den > 0)
 
@@ -785,9 +792,9 @@ def bootstrap_deltas(setting_stats, frozen_stats, draws=BOOTSTRAP_DRAWS):
     statistic_deltas = dict(mean_event_ari=ari_mean_s - ari_mean_f,
                             matching_efficiency=eff_s_d - eff_f_d,
                             matching_purity=pur_s_d - pur_f_d,
-                            f1=f1_s_d - f1_f_d)
-    for statistic in ('mean_event_ari', 'matching_efficiency',
-                      'matching_purity', 'f1'):
+                            f1=f1_s_d - f1_f_d,
+                            exact_count_rate=exact_delta[idx].mean(axis=1))
+    for statistic in statistic_deltas:
         deltas = statistic_deltas[statistic]
         ok = np.isfinite(deltas)
         rows.append(dict(statistic=statistic, observed_delta=observed[statistic],
@@ -849,7 +856,8 @@ def run_final(args):
     diag_lcs, parity_failed = {}, {}
     status = 'ok'
     summary = dict(stage='final', settings=len(settings), routes=routes,
-                   input_selected_sha256=input_hashes,
+                   pbs_job_id=os.environ.get("PBS_JOBID"),
+                   input_selected_sha256=input_hashes, counterfactual_repairs_enabled=False,
                    reporting_events_scored=True, test_records_opened=False,
                    argv=sys.argv)
 
@@ -954,7 +962,7 @@ def run_final(args):
                 frow[f'calibration_{key}'] = frozen_calib.get(key)
             for key in ('mean_event_ari', 'ari_events', 'matching_efficiency',
                         'matching_purity', 'f1', 'reco_truth_ratio',
-                        'rejected_lcs', 'rejected_energy_fraction'):
+                        'rejected_lcs', 'rejected_energy_fraction', 'exact_count_rate'):
                 frow[f'reporting_{key}'] = frozen_report[key]
             summary_rows.append(frow)
 
@@ -974,6 +982,7 @@ def run_final(args):
                         matched_showers=stat['matched_showers'],
                         truth_showers=stat['truth_showers'],
                         reco_labelled=stat['reco_labelled'],
+                        exact_count=stat['reco_labelled'] == stat['truth_showers'],
                         reco_truth_ratio=stat['reco_truth_ratio'],
                         rejected_lcs=stat['rejected_lcs'],
                         rejected_energy=stat['rejected_energy'],
@@ -1021,7 +1030,7 @@ def run_final(args):
                 for key in ('mean_event_ari', 'ari_events',
                             'matching_efficiency', 'matching_purity', 'f1',
                             'reco_truth_ratio', 'rejected_lcs',
-                            'rejected_energy_fraction'):
+                            'rejected_energy_fraction', 'exact_count_rate'):
                     srow[f'reporting_{key}'] = report[key]
                 summary_rows.append(srow)
                 reporting_rows += report_event_rows(s['setting_id'], stats)
@@ -1035,17 +1044,25 @@ def run_final(args):
                 candidates = [s for s in settings
                               if s['route'] == route
                               and s['calibration']['mean_event_ari'] is not None]
-                best = (max(candidates,
-                            key=lambda s: s['calibration']['mean_event_ari'])
-                        if candidates else None)
-                for name, spec in (('frozen', frozen), ('best', best)):
+                diagnostics = {"frozen": frozen}
+                for stage in ('A', 'B', 'B2'):
+                    for objective, metric in (('best_ari', 'mean_event_ari'), ('best_f1', 'f1')):
+                        eligible = [spec for spec in candidates
+                                    if spec['calibration'][metric] is not None
+                                    and any(record['stage'] == stage
+                                            and record['objective'] == objective
+                                            for record in spec['selection_records'])]
+                        if eligible:
+                            spec = max(eligible, key=lambda x: x['calibration'][metric])
+                            diagnostics[spec['setting_id']] = spec
+                for name, spec in diagnostics.items():
                     if spec is None:
                         continue
                     sp, wt = spec['space'], spec['weight']
                     kernel = spec['kernel']
                     params = spec['params']
-                    lcs, failed = [], []
-                    for k, i in enumerate(reporting):
+                    lcs, failed = {}, []
+                    for i in reporting:
                         points, weights = _WORKER_EVENTS[(route, sp, wt)][i]
                         res = reference_clue(points, weights, params['dc'],
                                              params['rhoc'], params['do'],
@@ -1066,8 +1083,8 @@ def run_final(args):
                                                        dtype=np.float64),
                                             params['dc'], params['rhoc'],
                                             params['do'], params['dm'],
-                                            result=res)
-                        lcs.extend(out['lcs'])
+                                            result=res, categories_only=True)
+                        lcs[i] = diag_category_rows({name: out['lcs']})
                     diag_lcs[name] = lcs
                     parity_failed[name] = failed
     finally:
@@ -1080,26 +1097,41 @@ def run_final(args):
     write_csv(output / 'by_multiplicity.csv', mult_rows)
     if boot_rows:
         write_csv(output / 'bootstrap.csv', boot_rows)
-    diag_rows = diag_category_rows(diag_lcs)
+    common = sorted(set.intersection(*(set(rows) for rows in diag_lcs.values()))) if diag_lcs else []
+    diag_rows = []
+    for name, events in diag_lcs.items():
+        groups = {}
+        for index in common:
+            for row in events[index]:
+                count, energy = groups.setdefault(row['category'], [0, 0.])
+                groups[row['category']] = [count + row['lcs'], energy + row['energy']]
+        total = sum(v[1] for v in groups.values())
+        for category, (count, energy) in sorted(groups.items()):
+            diag_rows.append(dict(setting=name, category=category, lcs=count, energy=energy,
+                                  energy_fraction=energy / total if total else None,
+                                  common_parity_events=len(common)))
     if diag_rows:
         write_csv(output / 'diag_category_totals.csv', diag_rows)
-        totals = {(r['setting'], r['category']): r['energy_fraction']
-                  for r in diag_rows}
+        fractions = {(r['setting'], r['category']): r['energy_fraction'] for r in diag_rows}
         categories = sorted({r['category'] for r in diag_rows})
-        shift = [dict(category=c,
-                      frozen_fraction=totals.get(('frozen', c)),
-                      best_fraction=totals.get(('best', c)),
-                      shift=((totals.get(('best', c)) or 0.)
-                             - (totals.get(('frozen', c)) or 0.))
-                      if totals.get(('best', c)) is not None
-                      or totals.get(('frozen', c)) is not None else None)
-                 for c in categories]
-        write_csv(output / 'diag_category_shift.csv', shift)
+        shifts = []
+        for setting in diag_lcs:
+            if setting == 'frozen':
+                continue
+            for category in categories:
+                frozen_fraction = fractions.get(('frozen', category), 0.)
+                setting_fraction = fractions.get((setting, category), 0.)
+                shifts.append(dict(setting=setting, category=category,
+                                   frozen_fraction=frozen_fraction, setting_fraction=setting_fraction,
+                                   shift=(setting_fraction - frozen_fraction
+                                          if setting_fraction is not None and frozen_fraction is not None
+                                          else None), common_parity_events=len(common)))
+        write_csv(output / 'diag_category_shift.csv', shifts)
     summary.update(status=status, native_method=sorted(methods),
                    workers=workers, versions=version_block(),
                    max_events=args.max_events,
                    skip_export_hashes=bool(args.skip_export_hashes),
-                   diag_parity_failed=parity_failed,
+                   diag_parity_failed=parity_failed, diag_common_parity_events=len(common),
                    timings=timings, total_seconds=perf_counter() - started)
     write_json(output / 'SUMMARY.json', clean_json(summary))
     write_json(output / 'REPORTING.json', clean_json(
@@ -1108,11 +1140,13 @@ def run_final(args):
                             space=s['space'], weight=s['weight'],
                             kernel=list(s['kernel']), params=s['params'],
                             selections=s['selections'], sources=s['sources'],
+                            selection_records=s['selection_records'],
                             calibration=s['calibration'])
                        for s in settings],
              input_selected_sha256=input_hashes,
              bootstrap=dict(draws=BOOTSTRAP_DRAWS, seed=BOOTSTRAP_SEED),
-             diag_parity_failed=parity_failed,
+             diag_parity_failed=parity_failed, diag_common_parity_events=len(common),
+             counterfactual_repairs_enabled=False,
              historical_replay=summary.get('historical_replay'),
              reporting_events_scored=True, test_records_opened=False)))
     return 0

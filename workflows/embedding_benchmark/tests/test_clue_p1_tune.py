@@ -456,7 +456,7 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual(routes, {'transformer_clue', 'edgeconv_clue',
                                       'max_geo_recipe'})
             boot = (final.output / 'bootstrap.csv').read_text().splitlines()
-            self.assertEqual(len(boot) - 1, 4 * n_settings)
+            self.assertEqual(len(boot) - 1, 5 * n_settings)
             reporting_lines = (final.output / 'reporting_events.csv').read_text().splitlines()
             self.assertGreater(len(reporting_lines), n_settings * len(reporting))
             total_failed = sum(len(v) for v in report['diag_parity_failed'].values())
