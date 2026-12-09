@@ -22,8 +22,13 @@
 - Follow the parent workspace's reporting requirements.
 
 Use an existing interpreter: python run.py embedding test -v.
+The uv environment (uv sync --frozen) pins torch 2.1.2, numpy 1.25.1 and scipy 1.11.1.
+Add dependencies with uv add. Before finishing a Python change run
+.venv/bin/ruff check ., .venv/bin/ruff format --check . and .venv/bin/ty check.
+Hash-pinned sources and archive/ are excluded in pyproject.toml; never format them.
+New code is fully typed; ty findings in it are errors.
 
-Shared metrics are in hgcal/metrics/. Raw and learned workflows and new
+Agglomerative clustering is in hgcal/clustering/. Shared metrics are in hgcal/metrics/. Raw and learned workflows and new
 Max/pure-CLUE comparisons use them. Preserve the 13 exact-resume source files
 listed by next_experiments.CORE and the existing P0/P1/P2 release callers; these
 intentionally retain frozen metrics. Future benchmark builds include hgcal/.

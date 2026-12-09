@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run the learned coordinates clue workflow from any working directory."""
-from pathlib import Path
+
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "workflows")]

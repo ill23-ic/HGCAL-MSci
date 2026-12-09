@@ -9,6 +9,8 @@
 | Plan the uncapped epoch/dimension/depth campaign? | `python run.py embedding uncapped-sweep ...` |
 | Compare pure CLUE and common CLUE on frozen embeddings? | `python run.py embedding pure-clue ...` |
 | Train/evaluate Max GeoTransformer with CLUE? | `python run.py embedding max-geo-clue ...` |
+| Train/evaluate the SpatialTransformer with CLUE? | `python run.py embedding spatial-clue ...` |
+| Write multiplicity-stratified metrics and plots for a completed run? | `python run.py embedding eval-outputs ...` |
 | Run external CaloEmbed's raw HDF5 reference? | `python run.py raw-clue ...` |
 | Train local-attention 3D coordinates with margin loss, then hard CLUE? | `python run.py learned-clue ...` |
 | Run the earlier independent grouping framework? | `python run.py grouping-lab ...` |
@@ -68,6 +70,9 @@ remain frozen intentionally; do not replace their imports or update their pins.
 | Raw HDF5 validation and adapter to CaloEmbed | `hdf5_schema.py` and `caloembed_adapter.py` in `workflows/raw_clue_baseline/` |
 | Local attention and hard CLUE workflow | `workflows/learned_coordinates_clue/train_and_cluster.py` and its own `local_attention.py` |
 | Active LC contract, JSONL I/O and frozen manifests | `hgcal/data/` |
+| SpatialTransformer model | `spatial_transformer.py` in benchmark `src/` |
+| Reconstruction counts, latent geometry and multiplicity plots | `reconstruction.py`, `geometry.py`, `multiplicity.py` and `multiplicity_plots.py` in `hgcal/metrics/`; `eval_outputs.py` in benchmark `src/` |
+| Agglomerative clustering | `hgcal/clustering/agglomerative.py` |
 | Raw prediction shard I/O | `workflows/raw_clue_baseline/prediction_store.py` |
 | Test one workflow or configure its PBS jobs | Workflow `tests/` and, where applicable, `scripts/hpc/` |
 | Build a source release or inspect the November campaigns | Benchmark `tools/` |

@@ -5,19 +5,24 @@ Choose a workflow by its input and operation:
 
 | Workflow | What it does | Code |
 |---|---|---|
-| **Embedding benchmark** | Compare Transformer, DynamicEdgeConv and Max GeoTransformer embeddings; evaluate average-linkage and CLUE readouts; includes pure-CLUE controls | [workflows/embedding_benchmark/](workflows/embedding_benchmark/) |
+| **Embedding benchmark** | Compare Transformer, DynamicEdgeConv, Max GeoTransformer and SpatialTransformer embeddings; evaluate average-linkage and CLUE readouts; includes pure-CLUE controls | [workflows/embedding_benchmark/](workflows/embedding_benchmark/) |
 | **Raw CLUE baseline** | Run pinned external CaloEmbed CLUE on raw HDF5 coordinates, without training | [workflows/raw_clue_baseline/](workflows/raw_clue_baseline/) |
 | **Learned coordinates + CLUE** | Train local-attention 3D coordinates with margin loss, then cluster with hard CLUE | [workflows/learned_coordinates_clue/](workflows/learned_coordinates_clue/) |
 
 ## Start here
 
-From repository root, using an existing suitable environment:
+From repository root, create the pinned environment with uv (`torch 2.1.2`,
+`numpy 1.25.1`, `scipy 1.11.1`, Python 3.11) or use an existing suitable one:
 
 ```bash
+uv sync --frozen
+.venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/ty check
 python run.py --help
 python run.py embedding --help
 python run.py embedding train-pair --help
 python run.py embedding uncapped-sweep --help
+python run.py embedding spatial-clue --help
+python run.py embedding eval-outputs --help
 python run.py raw-clue --help
 python run.py learned-clue --help
 python run.py embedding test -v
@@ -34,6 +39,7 @@ it. Existing PBS/source-release recipes start from workflows/embedding_benchmark
 HGCAL-MSci/
 ├── run.py                          # One workflow menu
 ├── hgcal/
+│   ├── clustering/                  # Agglomerative clustering on embeddings
 │   ├── data/
 │   └── metrics/
 ├── workflows/
@@ -99,6 +105,14 @@ This interface scores a single event; it does not select or tune a readout.
 - `embedding.py`: deterministic pair sampling, cosine ROC AUC and nearest-neighbour
   diagnostics. Recall@k preserves the input dtype and uses a `1e-12` norm floor.
   kNN purity uses float64 and replaces zero norms only by default.
+- `reconstruction.py`: pooled reconstruction counts. A truth shower is matched
+  when one reco cluster holds at least 70% of its energy; a reco cluster is pure
+  when its impurity is below 0.8. Reports efficiency, purity and reco/truth ratio.
+- `geometry.py`: per-event intra-cluster spread, centroid separation and cosine
+  similarities, overall and per dimension.
+- `multiplicity.py` and `multiplicity_plots.py`: the same counts and geometry
+  ratios binned by truth multiplicity, their JSON file and plots. Plots need
+  matplotlib and seaborn.
 - `summary.py`: event means, pooled count ratios, benchmark-compatible summaries
   and paired event bootstrap. Pairing aligns unique, source-qualified `event_id`
   values and requires matching `source_sha256` and `selection_digest` fields.
@@ -121,6 +135,29 @@ New benchmark releases include and hash `hgcal/` and can be built with standard-
 Python. P2 and the comparison index can load the benchmark reference without the
 shared package. Max average-linkage evaluation and pure-CLUE historical replay
 use frozen benchmark scorers.
+
+`hgcal/clustering/agglomerative.py` builds one SciPy linkage per event and cuts it
+at a distance threshold (cosine average linkage by default).
+
+## Eval outputs in comparison runs
+
+`pure-clue`, `max-geo-clue` and `spatial-clue` runs finish by writing
+`eval_outputs/<route>/` from their exported shards: `*_metrics.json`,
+`*_by_multiplicity.png` and `*_report.txt` per clustering (`clue`, the run's
+`average_linkage` labels, and `agglomerative` at a fixed threshold), plus
+`*_spread_ratio.png` and `*_cosine_ratio.png` per route. Only truth-labelled LCs
+are scored. Pass `--no-eval-outputs` to skip, or produce them for an existing run:
+
+```bash
+python run.py embedding eval-outputs --run /path/to/completed/run
+```
+
+## Tooling
+
+`pyproject.toml` and `uv.lock` define the environment. ruff formats and lints all
+code except `archive/` and the hash-pinned sources listed under `[tool.ruff]`;
+those keep their original bytes. ty checks the same files: findings are errors in
+code added since type checking was adopted and warnings elsewhere.
 
 ## Extracted data and workflow dependencies
 

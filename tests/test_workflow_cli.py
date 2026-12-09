@@ -1,27 +1,43 @@
 """Exercise workflow routing without datasets, training, installs or PBS access."""
-from pathlib import Path
+
 import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class WorkflowCliTests(unittest.TestCase):
     def invoke(self, *args, cwd=None):
-        result = subprocess.run([sys.executable, str(ROOT / "run.py"), *args],
-                                cwd=cwd, capture_output=True, text=True, timeout=45)
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "run.py"), *args],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
     def test_root_menu_needs_no_workflow_imports(self):
         # -S excludes third-party site packages: selecting a workflow remains optional.
-        result = subprocess.run([sys.executable, "-S", str(ROOT / "run.py"), "--help"],
-                                capture_output=True, text=True, timeout=10)
+        result = subprocess.run(
+            [sys.executable, "-S", str(ROOT / "run.py"), "--help"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
-        for name in ("embedding", "raw-clue", "learned-clue", "grouping-lab", "original-reproduction"):
+        for name in (
+            "embedding",
+            "raw-clue",
+            "learned-clue",
+            "grouping-lab",
+            "original-reproduction",
+        ):
             self.assertIn(name, result.stdout)
 
     def test_embedding_options_and_old_alias_forward_identically(self):
