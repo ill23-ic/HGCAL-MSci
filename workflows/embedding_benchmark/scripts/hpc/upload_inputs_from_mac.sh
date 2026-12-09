@@ -25,24 +25,19 @@ ssh_options=(-o ControlMaster=auto -o "ControlPath=$control" -o ControlPersist=2
 trap 'ssh -o "ControlPath=$control" -O exit "$destination" 2>/dev/null || true; rm -rf "$workdir"' EXIT
 
 echo "Downloading $clue_archive from PyPI and checking its published SHA-256"
-python3 - "$workdir" "$clue_archive" <<'PY'
-import hashlib
+curl -fsSL https://pypi.org/pypi/CLUEstering/2.14.0/json -o "$workdir/release.json"
+read -r clue_url clue_sha256 < <(python3 - "$workdir/release.json" <<'PY'
 import json
 import sys
-import urllib.request
-from pathlib import Path
 
-directory, name = Path(sys.argv[1]), sys.argv[2]
-release = json.load(urllib.request.urlopen("https://pypi.org/pypi/CLUEstering/2.14.0/json"))
+release = json.load(open(sys.argv[1]))
 (sdist,) = [f for f in release["urls"] if f["packagetype"] == "sdist"]
-payload = urllib.request.urlopen(sdist["url"]).read()
-digest = hashlib.sha256(payload).hexdigest()
-if digest != sdist["digests"]["sha256"]:
-    raise SystemExit(f"CLUEstering archive digest mismatch: {digest}")
-(directory / name).write_bytes(payload)
-(directory / "CLUE_SHA256SUMS").write_text(f"{digest}  {name}\n")
-print("CLUEstering source", digest)
+print(sdist["url"], sdist["digests"]["sha256"])
 PY
+)
+curl -fsSL "$clue_url" -o "$workdir/$clue_archive"
+echo "$clue_sha256  $clue_archive" > "$workdir/CLUE_SHA256SUMS"
+(cd "$workdir" && shasum -a 256 -c CLUE_SHA256SUMS)
 
 (cd "$local_data" && find . -name '*.jsonl.gz' -print0 | sort -z | xargs -0 shasum -a 256) \
     > "$workdir/DATA_SHA256SUMS"
