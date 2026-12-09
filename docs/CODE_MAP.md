@@ -48,8 +48,9 @@ Max/pure-CLUE comparisons. `src/shared_package.py` locates its sources in checko
 and standalone releases. The release builder copies and hashes them using only
 the standard library. P2 and export indexing can import the reference loader
 without loading the shared scorers.
-Its modules are `partition`, `matching`, `caloembed`, `energy`, `embedding` and
-`summary`; `hgcal.metrics.evaluate_event()` returns scores, protocol settings,
+Each metric has its own flat module; `hgcal/metrics/catalog.py` maps every output
+key to its module and definition, and the former family modules re-export them.
+`hgcal.metrics.evaluate_event()` returns scores, protocol settings,
 metric version and diagnostic tables. The README describes conventions and
 `python -m unittest discover -s tests/metrics -v` checks parity with old sources.
 Pinned benchmark modules and existing source-only releases are unchanged.
@@ -71,7 +72,8 @@ remain frozen intentionally; do not replace their imports or update their pins.
 | Local attention and hard CLUE workflow | `workflows/learned_coordinates_clue/train_and_cluster.py` and its own `local_attention.py` |
 | Active LC contract, JSONL I/O and frozen manifests | `hgcal/data/` |
 | SpatialTransformer model | `spatial_transformer.py` in benchmark `src/` |
-| Reconstruction counts, latent geometry and multiplicity plots | `reconstruction.py`, `geometry.py`, `multiplicity.py` and `multiplicity_plots.py` in `hgcal/metrics/`; `eval_outputs.py` in benchmark `src/` |
+| Find or add a metric definition | `hgcal/metrics/catalog.py`, then the module it names |
+| Reconstruction counts, latent geometry and multiplicity plots | `reco_counts.py`, `latent_spread_ratio.py`, `latent_cosine_ratio.py`, `geometry.py`, `multiplicity.py` and `multiplicity_plots.py` in `hgcal/metrics/`; `eval_outputs.py` in benchmark `src/` |
 | Agglomerative clustering | `hgcal/clustering/agglomerative.py` |
 | Raw prediction shard I/O | `workflows/raw_clue_baseline/prediction_store.py` |
 | Test one workflow or configure its PBS jobs | Workflow `tests/` and, where applicable, `scripts/hpc/` |

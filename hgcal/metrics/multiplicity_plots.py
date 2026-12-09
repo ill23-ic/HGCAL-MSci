@@ -14,11 +14,16 @@ from hgcal.metrics.multiplicity import (
     INPUT_PREFIX,
     SPREAD_RATIO_NAME,
 )
+from hgcal.metrics.reco_counts import (
+    RECO_EFFICIENCY,
+    RECO_MULTIPLICITY_RATIO,
+    RECO_PURITY,
+)
 
 LINE_COLOR = "#2a6fdb"
 INPUT_LINE_COLOR = "#8a8a8a"
-IDEAL_VALUES = {"multiplicity ratio": 1.0}
-UNIT_INTERVAL_METRICS = {"efficiency", "purity"}
+IDEAL_VALUES = {RECO_MULTIPLICITY_RATIO: 1.0}
+UNIT_INTERVAL_METRICS = {RECO_EFFICIENCY, RECO_PURITY}
 PANEL_COLUMNS = 3
 OVERLAP_LINE_COLOR = "#c0392b"
 # a 3D gaussian of width s has mean distance to centre s * sqrt(8 / pi), and mean

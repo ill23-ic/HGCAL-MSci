@@ -284,7 +284,7 @@ class FourModelTests(unittest.TestCase):
                         sum(saved["n_events"].values()), len(manifest["events"]["val"])
                     )
                     self.assertEqual(
-                        set(saved["metrics"]["efficiency"]), set(saved["n_events"])
+                        set(saved["metrics"]["reco efficiency"]), set(saved["n_events"])
                     )
                     for kind in ("by_multiplicity.png", "report.txt"):
                         self.assertTrue(

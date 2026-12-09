@@ -6,13 +6,44 @@ from pathlib import Path
 import numpy as np
 
 from hgcal.metrics.geometry import EventGeometry
-from hgcal.metrics.reconstruction import ReconstructionCounts
+from hgcal.metrics.latent_cosine_ratio import (
+    COSINE_RATIO_NAME,
+    axis_cosine_ratio,
+    cosine_ratio,
+)
+from hgcal.metrics.latent_spread_ratio import (
+    SPREAD_RATIO_NAME,
+    axis_spread_ratio,
+    spread_ratio,
+)
+from hgcal.metrics.reco_counts import (
+    LEGACY_OUTPUT_KEYS,
+    RECO_EFFICIENCY,
+    RECO_MULTIPLICITY_RATIO,
+    RECO_PURITY,
+    ReconstructionCounts,
+)
+
+__all__ = [
+    "COSINE_RATIO_NAME",
+    "INPUT_PREFIX",
+    "SPREAD_RATIO_NAME",
+    "MultiplicityBin",
+    "MultiplicityStratifiedReco",
+    "axis_cosine_ratio",
+    "axis_spread_ratio",
+    "cosine_ratio",
+    "event_multiplicity",
+    "finite_mean_or_nan",
+    "load_metrics",
+    "mean_or_nan",
+    "ratio_by_dimension",
+    "ratio_metric",
+    "save_metrics",
+    "spread_ratio",
+]
 
 INPUT_PREFIX = "input "
-SPREAD_RATIO_NAME = "mean intra-cluster spread/mean centroid separation"
-COSINE_RATIO_NAME = (
-    "mean centroid cosine similarity/mean intra-cluster cosine similarity"
-)
 
 
 def event_multiplicity(labels: np.ndarray) -> int:
@@ -39,43 +70,6 @@ class MultiplicityBin:
     input_cosine_ratios: list[float] = field(default_factory=list)
     input_axis_cosine_ratios: list[np.ndarray] = field(default_factory=list)
     n_events: int = 0
-
-
-def spread_ratio(geometry: EventGeometry) -> float | None:
-    if not geometry.separation:
-        return None
-
-    spread = float(np.linalg.norm(geometry.intra_distances, axis=1).mean())
-
-    return spread / geometry.separation
-
-
-def axis_spread_ratio(geometry: EventGeometry) -> np.ndarray | None:
-    if geometry.axis_separation is None:
-        return None
-
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return np.abs(geometry.intra_distances).mean(axis=0) / geometry.axis_separation
-
-
-def cosine_ratio(geometry: EventGeometry) -> float | None:
-    if geometry.centroid_cosine is None:
-        return None
-
-    intra_cosine = float(geometry.intra_cosine.mean())
-
-    if not intra_cosine:
-        return None
-
-    return geometry.centroid_cosine / intra_cosine
-
-
-def axis_cosine_ratio(geometry: EventGeometry) -> np.ndarray | None:
-    if geometry.axis_centroid_cosine is None:
-        return None
-
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return geometry.axis_centroid_cosine / geometry.axis_intra_cosine.mean(axis=0)
 
 
 def ratio_metric(
@@ -155,9 +149,9 @@ class MultiplicityStratifiedReco:
         keys = sorted(self.bins)
 
         return {
-            "efficiency": {k: self.bins[k].counts.efficiency for k in keys},
-            "purity": {k: self.bins[k].counts.purity for k in keys},
-            "multiplicity ratio": {
+            RECO_EFFICIENCY: {k: self.bins[k].counts.efficiency for k in keys},
+            RECO_PURITY: {k: self.bins[k].counts.purity for k in keys},
+            RECO_MULTIPLICITY_RATIO: {
                 k: self.bins[k].counts.multiplicity_ratio for k in keys
             },
             **ratio_metric(
@@ -214,7 +208,9 @@ def load_metrics(
     payload = json.loads(input_path.read_text())
 
     metrics = {
-        name: {int(key): float(value) for key, value in values.items()}
+        LEGACY_OUTPUT_KEYS.get(name, name): {
+            int(key): float(value) for key, value in values.items()
+        }
         for name, values in payload["metrics"].items()
     }
 

@@ -1,3 +1,4 @@
+import json
 import math
 import tempfile
 import unittest
@@ -15,6 +16,11 @@ from hgcal.metrics.multiplicity import (
     load_metrics,
     save_metrics,
     spread_ratio,
+)
+from hgcal.metrics.reco_counts import (
+    RECO_EFFICIENCY,
+    RECO_MULTIPLICITY_RATIO,
+    RECO_PURITY,
 )
 from hgcal.metrics.reconstruction import (
     NOISE_LABEL,
@@ -93,7 +99,7 @@ class ReconstructionTests(unittest.TestCase):
         self.assertEqual(total.efficiency, 0.75)
         self.assertEqual(total.purity, 4 / 6)
         self.assertIn(
-            "efficiency:           0.7500", reconstruction_report("val", total)
+            "reco efficiency:           0.7500", reconstruction_report("val", total)
         )
         self.assertEqual(ReconstructionCounts().efficiency, 0.0)
 
@@ -159,8 +165,8 @@ class MultiplicityTests(unittest.TestCase):
         metrics = stratified.metrics()
 
         self.assertEqual(stratified.n_events, {1: 1, 2: 2})
-        self.assertEqual(metrics["efficiency"], {1: 1.0, 2: 0.75})
-        self.assertEqual(metrics["multiplicity ratio"][2], 1.25)
+        self.assertEqual(metrics[RECO_EFFICIENCY], {1: 1.0, 2: 0.75})
+        self.assertEqual(metrics[RECO_MULTIPLICITY_RATIO][2], 1.25)
         self.assertAlmostEqual(
             metrics[SPREAD_RATIO_NAME][2], 1.0 / math.sqrt(26.0), places=6
         )
@@ -177,8 +183,18 @@ class MultiplicityTests(unittest.TestCase):
             loaded, n_events = load_metrics(path)
 
         self.assertEqual(n_events, stratified.n_events)
-        self.assertEqual(loaded["efficiency"], metrics["efficiency"])
+        self.assertEqual(loaded[RECO_EFFICIENCY], metrics[RECO_EFFICIENCY])
         self.assertEqual(loaded.keys(), metrics.keys())
+
+    def test_load_metrics_renames_pre_1_1_keys(self) -> None:
+        legacy = {"efficiency": {"2": 0.5}, "purity": {"2": 1.0}}
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "metrics.json"
+            path.write_text(json.dumps({"metrics": legacy, "n_events": {"2": 1}}))
+            loaded, _ = load_metrics(path)
+
+        self.assertEqual(loaded, {RECO_EFFICIENCY: {2: 0.5}, RECO_PURITY: {2: 1.0}})
 
 
 if __name__ == "__main__":

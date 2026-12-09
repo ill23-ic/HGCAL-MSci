@@ -28,7 +28,9 @@ Add dependencies with uv add. Before finishing a Python change run
 Hash-pinned sources and archive/ are excluded in pyproject.toml; never format them.
 New code is fully typed; ty findings in it are errors.
 
-Agglomerative clustering is in hgcal/clustering/. Shared metrics are in hgcal/metrics/. Raw and learned workflows and new
+Agglomerative clustering is in hgcal/clustering/. Shared metrics are in hgcal/metrics/,
+one flat module per metric (no subpackages: raw/learned closures glob *.py), each
+listed in hgcal/metrics/catalog.py; tests/metrics/test_catalog.py enforces this. Raw and learned workflows and new
 Max/pure-CLUE comparisons use them. Preserve the 13 exact-resume source files
 listed by next_experiments.CORE and the existing P0/P1/P2 release callers; these
 intentionally retain frozen metrics. Future benchmark builds include hgcal/.
