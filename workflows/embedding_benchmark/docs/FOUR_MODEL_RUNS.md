@@ -183,7 +183,35 @@ python run.py spatial-clue --source-run "$REF" --data-dir "$DATA" \
   --device cuda --output "$OUT/spatial"
 ```
 
-Every `pure-clue`, `max-geo-clue` and `spatial-clue` run now ends by writing
+## Eta-phi Transformer route
+
+`eta-phi-clue` trains the reference benchmark Transformer configuration
+(`src/eta_phi_transformer.py`, reusing the pinned `models.Block`) with three
+inputs derived from each LC position, as in the GeoTransformer recipe:
+
+- `eta = asinh(z / rho)`, the pseudorapidity, with `rho = sqrt(x^2 + y^2)`;
+- `sin(phi)` and `cos(phi)`, the azimuth around the beam without its wrap at ±π.
+
+The seven inputs are `x/300, y/300, z/300, log1p(E), eta, sin_phi, cos_phi`.
+By default the learned pairwise attention bias is driven by differences of
+`x/300, y/300, z/300, eta, sin_phi, cos_phi`; `--no-geometry-bias` keeps only the
+extra inputs. Width, depth, heads, output dimension and dropout come from the
+reference run's `models.transformer`. Checkpoints go to `eta_phi_transformer/`;
+the exported route is `eta_phi_infonce`, scored like `spatial_infonce`.
+Run the default and `--no-geometry-bias` variants, then pull both back and
+analyse them with `notebooks/eta_phi_hpc_results.ipynb` (paths via
+`HGCAL_ETA_PHI_RUN`, `HGCAL_ETA_PHI_NO_BIAS_RUN`, `HGCAL_REFERENCE_RUN` and,
+for the reference Transformer's CLUE readout, a `pure-clue --common-controls`
+run in `HGCAL_PURE_RUN`).
+
+```bash
+python run.py eta-phi-clue --source-run "$REF" --data-dir "$DATA" \
+  --device cuda --pilot-only --output "$OUT/pilot-eta-phi"
+python run.py eta-phi-clue --source-run "$REF" --data-dir "$DATA" \
+  --device cuda --output "$OUT/eta-phi"
+```
+
+Every `pure-clue`, `max-geo-clue`, `spatial-clue` and `eta-phi-clue` run now ends by writing
 `eval_outputs/<route>/` after `RUN.json` is complete. These files are derived from
 the shards and are not listed in the pinned artifacts. matplotlib and seaborn are
 checked before any data is read; pass `--no-eval-outputs` in an environment without
@@ -197,6 +225,6 @@ qsub -v HGCAL_EVAL_RUN="$OUT/max-matched" scripts/hpc/run_eval_outputs.pbs
 `agglomerative` reclusters the labelled LCs with `hgcal/clustering/` at
 `--distance-threshold` (default 0.05, cosine average linkage); `average_linkage`
 scores the labels the run itself saved. `scripts/hpc/run_four_model.pbs` accepts
-`spatial-clue` and `eval-outputs` argument lists. To use the uv environment on HPC,
+`spatial-clue`, `eta-phi-clue` and `eval-outputs` argument lists. To use the uv environment on HPC,
 run `uv sync --frozen` at the repository root and set `HGCAL_PYTHON` to its
 `.venv/bin/python`.

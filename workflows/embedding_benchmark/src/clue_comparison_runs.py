@@ -5,7 +5,7 @@ import gzip
 import hashlib
 import json
 import shutil
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
@@ -14,6 +14,7 @@ import metrics as frozen_metrics
 import numpy as np
 import torch
 from data import batch_indices, collate, epoch_order, stable_seed
+from eta_phi_transformer import INPUT_FEATURES, EtaPhiTransformer
 from evaluate import (
     EvalConfig,
     infer_events,
@@ -31,7 +32,7 @@ from train import TrainConfig, TrainingRun
 from transformer_study import scan_frozen, update_boundaries, validate_source
 
 ROOT = Path(__file__).resolve().parents[1]
-TRAINED_COMMANDS = ("max", "spatial")
+TRAINED_COMMANDS = ("max", "spatial", "eta_phi")
 
 
 def reference(source, *, check_runtime=True):
@@ -435,9 +436,11 @@ def run(args):
 
     source, config, manifest, digest = reference(args.source_run)
     if getattr(args, "pilot_only", False) and args.command not in TRAINED_COMMANDS:
-        raise ValueError("Resource pilot is for Max or SpatialTransformer training")
-    if args.command == "spatial" and getattr(args, "variant", "matched") != "matched":
-        raise ValueError("SpatialTransformer has no recipe variant")
+        raise ValueError("Resource pilot is for trained routes only")
+    if args.command in ("spatial", "eta_phi") and (
+        getattr(args, "variant", "matched") != "matched"
+    ):
+        raise ValueError("Only Max has a recipe variant")
     preflight(args, config)
     if getattr(args, "eval_outputs", False):
         from eval_outputs import check_plot_dependencies
@@ -525,6 +528,14 @@ def run(args):
                 output_dim=spatial.out_dim,
                 dropout=spatial.dropout,
             )
+        elif args.command == "eta_phi":
+            mc = replace(
+                ModelConfig(**config["models"]["transformer"]),
+                geometry_bias=getattr(args, "geometry_bias", True),
+            )
+            model = EtaPhiTransformer(mc).to(device)
+            model_spec = asdict(mc)
+            mc = replace(mc, kind="eta_phi_transformer")
         else:
             model = MaxEncoder(args.caloembed, args.variant, spec).to(device)
             model_spec = model.spec
@@ -543,7 +554,9 @@ def run(args):
             model_spec=model_spec,
             train=asdict(tc),
             loss=loss_spec or config["loss"],
-            features="benchmark four features"
+            features=list(INPUT_FEATURES)
+            if args.command == "eta_phi"
+            else "benchmark four features"
             if args.variant == "matched"
             else recipe["data"]["features"],
             recipe_limits="hard GEN/energy-only adaptation; common 100 epochs, batch8 FP32; not original-dataset reproduction"
@@ -591,7 +604,11 @@ def run(args):
         model.load_state_dict(state["model"])
         model.eval()
         provenance["checkpoint_sha256"] = sha256(runner.output / "best.pt")
-        name = "max_geo_" + args.variant if args.command == "max" else "spatial_infonce"
+        name = dict(
+            max="max_geo_" + args.variant,
+            spatial="spatial_infonce",
+            eta_phi="eta_phi_infonce",
+        )[args.command]
         # Same average-linkage scorer for model-only architecture control.
         inferred = infer_events(
             {name: model}, events["val"], batch, device, False, lambda: None
@@ -771,7 +788,7 @@ def run(args):
 def main(command=None):
     parser = argparse.ArgumentParser(description=__doc__)
     if command is None:
-        parser.add_argument("command", choices=["pure", "max", "spatial"])
+        parser.add_argument("command", choices=["pure", *TRAINED_COMMANDS])
     for flag in ("source-run", "data-dir", "output"):
         parser.add_argument("--" + flag, type=Path, required=True)
     parser.add_argument(
@@ -783,7 +800,7 @@ def main(command=None):
     parser.add_argument(
         "--pilot-only",
         action="store_true",
-        help="Max or SpatialTransformer only: one update on the largest 8 training events; no scientific result",
+        help="Trained routes only: one update on the largest 8 training events; no scientific result",
     )
     parser.add_argument(
         "--grid",
@@ -810,6 +827,12 @@ def main(command=None):
         help="SpatialTransformer only: encoder dropout",
     )
     parser.add_argument(
+        "--no-geometry-bias",
+        dest="geometry_bias",
+        action="store_false",
+        help="Eta-phi Transformer only: eta/phi inputs without the pairwise attention bias",
+    )
+    parser.add_argument(
         "--no-eval-outputs",
         dest="eval_outputs",
         action="store_false",
@@ -822,7 +845,7 @@ def main(command=None):
         parser.error("cpu-threads must be positive")
     if args.command == "max" and args.caloembed is None:
         parser.error("--caloembed is required for Max")
-    if args.command == "spatial" and args.variant != "matched":
+    if args.command in ("spatial", "eta_phi") and args.variant != "matched":
         parser.error("--variant applies to Max only")
     if args.out_dim < 1:
         parser.error("out-dim must be positive")

@@ -10,6 +10,7 @@
 | Compare pure CLUE and common CLUE on frozen embeddings? | `python run.py embedding pure-clue ...` |
 | Train/evaluate Max GeoTransformer with CLUE? | `python run.py embedding max-geo-clue ...` |
 | Train/evaluate the SpatialTransformer with CLUE? | `python run.py embedding spatial-clue ...` |
+| Train/evaluate the benchmark Transformer with eta/phi inputs and CLUE? | `python run.py embedding eta-phi-clue ...` |
 | Write multiplicity-stratified metrics and plots for a completed run? | `python run.py embedding eval-outputs ...` |
 | Run external CaloEmbed's raw HDF5 reference? | `python run.py raw-clue ...` |
 | Train local-attention 3D coordinates with margin loss, then hard CLUE? | `python run.py learned-clue ...` |
@@ -72,6 +73,7 @@ remain frozen intentionally; do not replace their imports or update their pins.
 | Local attention and hard CLUE workflow | `workflows/learned_coordinates_clue/train_and_cluster.py` and its own `local_attention.py` |
 | Active LC contract, JSONL I/O and frozen manifests | `hgcal/data/` |
 | SpatialTransformer model | `spatial_transformer.py` in benchmark `src/` |
+| Eta-phi Transformer model | `eta_phi_transformer.py` in benchmark `src/` |
 | Find or add a metric definition | `hgcal/metrics/catalog.py`, then the module it names |
 | Reconstruction counts, latent geometry and multiplicity plots | `reco_counts.py`, `latent_spread_ratio.py`, `latent_cosine_ratio.py`, `geometry.py`, `multiplicity.py` and `multiplicity_plots.py` in `hgcal/metrics/`; `eval_outputs.py` in benchmark `src/` |
 | Agglomerative clustering | `hgcal/clustering/agglomerative.py` |

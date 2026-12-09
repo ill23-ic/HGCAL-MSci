@@ -15,6 +15,7 @@ import clue_comparison_runs as fm
 import numpy as np
 import torch
 from data import scan_dataset
+from eta_phi_transformer import EtaPhiTransformer, eta_phi_features
 from evaluate import EvalConfig
 from io_utils import sha256, write_json
 from max_geo_adapter import (
@@ -245,7 +246,10 @@ class FourModelTests(unittest.TestCase):
             self.assertEqual(run["status"], "complete")
             self.assertFalse(run["test_records_opened"])
             name = dict(
-                pure="pure_clue", max="max_geo_" + variant, spatial="spatial_infonce"
+                pure="pure_clue",
+                max="max_geo_" + variant,
+                spatial="spatial_infonce",
+                eta_phi="eta_phi_infonce",
             )[command]
             export = json.loads((args.output / name / "EXPORT.json").read_text())
             self.assertEqual(len(export["files"]), len(manifest["events"]["val"]))
@@ -348,6 +352,15 @@ class FourModelTests(unittest.TestCase):
                 model.load_state_dict(state["model"])
                 self.assertEqual(run["model_spec"]["out_dim"], 4)
                 self.assertGreater(state["steps"], 0)
+            elif command == "eta_phi":
+                state = torch.load(
+                    args.output / "eta_phi_transformer/best.pt", weights_only=True
+                )
+                model = EtaPhiTransformer(ModelConfig(**run["model_spec"]))
+                model.load_state_dict(state["model"])
+                self.assertTrue(run["model_spec"]["geometry_bias"])
+                self.assertEqual(len(run["features"]), 7)
+                self.assertGreater(state["steps"], 0)
             else:
                 self.assertIsNone(export["metrics"]["cosine_roc_auc"])
 
@@ -362,6 +375,54 @@ class FourModelTests(unittest.TestCase):
 
     def test_spatial_worst_size_resource_pilot(self):
         self.execute("spatial", pilot=True)
+
+    def test_eta_phi_actual_training_reload_full_export(self):
+        self.execute("eta_phi")
+
+    def test_eta_phi_features_recover_eta_and_phi(self):
+        xyz = torch.tensor([[100.0, 0.0, 400.0], [0.0, -50.0, -350.0]])
+        features = torch.cat((xyz / 300.0, torch.ones(2, 1)), -1)
+        derived = eta_phi_features(features)
+        torch.testing.assert_close(derived[:, :4], features)
+        rho = xyz[:, :2].norm(dim=-1)
+        theta = torch.atan2(rho, xyz[:, 2])
+        torch.testing.assert_close(
+            derived[:, 4], -torch.log(torch.tan(theta / 2)), rtol=1e-5, atol=1e-5
+        )
+        torch.testing.assert_close(
+            derived[:, 5:], torch.tensor([[0.0, 1.0], [-1.0, 0.0]]), atol=1e-6, rtol=0
+        )
+        self.assertTrue(torch.isfinite(eta_phi_features(torch.zeros(1, 4))).all())
+
+    def test_eta_phi_forward_masking_and_gradients(self):
+        for geometry_bias in (True, False):
+            model = EtaPhiTransformer(
+                ModelConfig(
+                    "transformer",
+                    width=16,
+                    layers=2,
+                    heads=4,
+                    dropout=0.0,
+                    geometry_bias=geometry_bias,
+                )
+            )
+            if model.geometry is not None:
+                torch.nn.init.normal_(model.geometry.mlp[-1].weight)
+            self.assertEqual(model.geometry is not None, geometry_bias)
+            x = torch.randn(2, 5, 4)
+            padding = torch.tensor([[False] * 5, [False, False, False, True, True]])
+            model.eval()
+            dense = model(x, padding)
+            single = model(x[1:2, :3], torch.zeros((1, 3), dtype=torch.bool))
+            torch.testing.assert_close(dense[1, :3], single[0], atol=1e-5, rtol=1e-5)
+            self.assertTrue((dense[padding] == 0).all())
+            dense.square().mean().backward()
+            self.assertTrue(
+                all(
+                    p.grad is not None and torch.isfinite(p.grad).all()
+                    for p in model.parameters()
+                )
+            )
 
     def test_spatial_forward_masking_and_gradients(self):
         model = SpatialTransformer(

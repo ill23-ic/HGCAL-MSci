@@ -12,3 +12,8 @@
 - Keep historical results, checkpoints and releases immutable. This local layout
   does not change any existing HPC working directory or environment path.
 - Update the parent workspace status and restructuring log after substantive work.
+- Analysis notebooks live in `notebooks/`. Execute them without changing the
+  locked environment: `uv run --frozen --no-sync --with ipykernel --with nbconvert
+  jupyter nbconvert --to notebook --execute ...` from the repository root.
+- Training is CPU or CUDA only: torch 2.1.2 autocast rejects MPS. Full 100-epoch
+  routes belong on CX3; agents have no SSH access there, so the user uploads and submits.

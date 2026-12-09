@@ -16,7 +16,7 @@ export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
 import json, subprocess, sys
 from pathlib import Path
 args=json.loads(Path(sys.argv[1]).read_text())
-if not isinstance(args,list) or not args or args[0] not in ('pure-clue','max-geo-clue','spatial-clue','eval-outputs') or any(not isinstance(a,str) for a in args):
-    raise ValueError('Expected JSON argv list starting pure-clue, max-geo-clue, spatial-clue or eval-outputs')
+if not isinstance(args,list) or not args or args[0] not in ('pure-clue','max-geo-clue','spatial-clue','eta-phi-clue','eval-outputs') or any(not isinstance(a,str) for a in args):
+    raise ValueError('Expected JSON argv list starting pure-clue, max-geo-clue, spatial-clue, eta-phi-clue or eval-outputs')
 subprocess.run([sys.executable,'-u','run.py',*args],check=True)
 PY

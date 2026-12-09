@@ -37,6 +37,10 @@ COMMANDS = {
         "src/run_spatial_clue.py",
         "SpatialTransformer training and export",
     ),
+    "eta-phi-clue": (
+        "src/run_eta_phi_clue.py",
+        "Benchmark Transformer with eta/phi inputs: training and export",
+    ),
     "uncapped-sweep": (
         "src/uncapped_transformer_sweep.py",
         "Plan the uncapped Transformer epoch, dimension and depth sweep",
@@ -90,6 +94,7 @@ COMMAND_GROUPS = {
         "pure-clue",
         "max-geo-clue",
         "spatial-clue",
+        "eta-phi-clue",
         "clue-p2",
     ),
     "Plan and profile jobs": ("uncapped-sweep", "jobs", "profile"),
