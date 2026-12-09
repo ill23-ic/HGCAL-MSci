@@ -1,0 +1,22 @@
+{
+  "version": "clue-p1-b2-20261206-r1",
+  "route": "transformer_clue",
+  "validation_events": 1200,
+  "calibration_events": 600,
+  "sobol_seed": 20261206,
+  "sobol_trials_per_job": 128,
+  "amplitude": 0.5,
+  "stage_a_configs": [2, 3, 1, 5],
+  "kernels": ["flat", "gaus", "exp"],
+  "radius_multipliers": [0.5, 2.0],
+  "unit_radius_cap": 2.0,
+  "dm_over_dc": [1.5, 8.0],
+  "do_over_dm": [1.0, 4.0],
+  "rhoc_multipliers": [0.25, 4.0],
+  "gaus_sigma_over_dc": [0.25, 16.0],
+  "exp_decay_times_dc": [0.002, 5.0],
+  "anchor_edge_attenuations": [0.15, 0.6, 0.95, 0.9999],
+  "flat_limit_edge_attenuation": 0.9999999,
+  "pilot_sobol_indices": [0, 31, 63, 127],
+  "pilot_parity_events_per_stratum": 1
+}

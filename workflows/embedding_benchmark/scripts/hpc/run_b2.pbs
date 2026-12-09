@@ -1,0 +1,32 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -j oe
+set -eo pipefail
+
+: "${B2_CODE:?}" "${B2_ROOT:?}" "${B2_HISTORY:?}" "${B2_ARCHIVE:?}" "${B2_MODE:?}"
+cd "$B2_CODE"
+sha256sum -c SHA256SUMS --quiet
+source scripts/hpc/stage_b2_environment.sh
+
+plan="$PWD/configs/stage_b2.json"
+if [[ "$B2_MODE" == final ]]; then
+    "$benchmark_python" src/clue_p1_b2_gate.py sweep "$B2_ROOT" "$plan" "$B2_ARCHIVE" --history "$B2_HISTORY"
+    inputs=("$B2_HISTORY"/stageA/config_{0..7} "$B2_HISTORY"/stageB/job_{0..7} "$B2_ROOT"/sweep/job_{0..11})
+    "$benchmark_python" -u src/clue_p1_tune.py --mode final --inputs "${inputs[@]}" \
+        --run-dir "$B2_ARCHIVE" --output "$B2_ROOT/final" --native direct --workers 8
+else
+    : "${PBS_ARRAY_INDEX:?}"
+    mode_args=()
+    if [[ "$B2_MODE" == pilot ]]; then
+        mode_args+=(--pilot)
+        if [[ "$PBS_ARRAY_INDEX" == 0 ]]; then
+            PYTHONPATH="$PWD/src:$PYTHONPATH" "$benchmark_python" -m unittest discover -s tests -p test_clue_p1_b2.py -v
+        fi
+    elif [[ "$B2_MODE" != sweep ]]; then
+        echo "Unknown mode $B2_MODE" >&2
+        exit 2
+    fi
+    "$benchmark_python" -u src/clue_p1_b2.py --plan "$plan" --history "$B2_HISTORY" \
+        --run-dir "$B2_ARCHIVE" --output "$B2_ROOT/$B2_MODE/job_$PBS_ARRAY_INDEX" \
+        --job "$PBS_ARRAY_INDEX" --workers 8 "${mode_args[@]}"
+fi

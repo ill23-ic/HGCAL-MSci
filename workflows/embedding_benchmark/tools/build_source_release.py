@@ -14,7 +14,8 @@ from shared_package import package_root, package_sources
 
 # Keep the same structured layout in a checkout and a source-only release.
 # Explicit suffixes exclude caches, datasets, checkpoints and generated outputs.
-FILES = ['run.py', 'README.md', 'AGENTS.md', 'requirements-cx3.txt']
+FILES = ['run.py', 'README.md', 'AGENTS.md', 'requirements-cx3.txt',
+         'HISTORICAL_SHA256SUMS']
 for directory, suffixes in {
     'src': {'.py'}, 'tests': {'.py'}, 'tools': {'.py'},
     'configs': {'.json'}, 'scripts': {'.sh', '.pbs'}, 'docs': {'.md', '.csv'},
