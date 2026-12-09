@@ -73,7 +73,8 @@ if [[ "$arm" == "pilot" ]]; then
     line="$QSUB -l $RESOURCES -l walltime=01:00:00 -v ARM=pilot,$vars '$PBS_SCRIPT'"
 else
     case "$arm" in
-        A0|A1) dep_kind=afterok; walltime=06:00:00 ;;  # lane heads + control arms
+        A0) dep_kind=afterok; walltime=12:00:00 ;;     # SupCon control: 9.97 h upper bound on RTX 6000
+        A1) dep_kind=afterok; walltime=06:00:00 ;;     # lane head, 3.96 h upper bound
         *) dep_kind=afterany; walltime=12:00:00 ;;     # CLUE-term followers
     esac
     line="$QSUB -l $RESOURCES -l walltime=$walltime -W depend=$dep_kind:$dep -v ARM=$arm,$vars '$PBS_SCRIPT'"
