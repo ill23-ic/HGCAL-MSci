@@ -293,3 +293,152 @@ def plot_shower_distances(
     plt.close(figure)
 
     return True
+
+
+MetricSeries = tuple[dict[str, dict[int, float]], dict[int, int]]
+
+
+SERIES_MARKERS = ("o", "^", "D", "v", "P", "X")
+SERIES_DODGE = 0.06
+
+
+def series_styles(labels: list[str]) -> dict[str, dict[str, object]]:
+    colors = sns.color_palette("tab10", len(labels))
+
+    return {
+        label: dict(
+            color=colors[index],
+            marker=SERIES_MARKERS[index % len(SERIES_MARKERS)],
+            alpha=0.85,
+        )
+        for index, label in enumerate(labels)
+    }
+
+
+def dodged_keys(keys: list[int], index: int, n_series: int) -> list[float]:
+    shift = (index - (n_series - 1) / 2) * SERIES_DODGE
+
+    return [k + shift for k in keys]
+
+
+def comparison_keys(series: dict[str, MetricSeries]) -> list[int]:
+    return sorted({k for _, n_events in series.values() for k in n_events})
+
+
+def events_caption(series: dict[str, MetricSeries], keys: list[int]) -> str:
+    _, n_events = next(iter(series.values()))
+
+    return "events per bin: " + ", ".join(f"{k}: {n_events.get(k, 0)}" for k in keys)
+
+
+def plot_comparison_by_multiplicity(
+    series: dict[str, MetricSeries],
+    title: str,
+    output_path: Path,
+) -> None:
+
+    first_metrics, _ = next(iter(series.values()))
+    names = reco_metric_names(first_metrics)
+    n_rows = math.ceil(len(names) / PANEL_COLUMNS)
+    sns.set_theme(style="whitegrid", rc={"axes.grid.axis": "y"})
+    figure, axes = plt.subplots(
+        n_rows,
+        PANEL_COLUMNS,
+        figsize=(4.2 * PANEL_COLUMNS, 3.4 * n_rows),
+        squeeze=False,
+    )
+    keys = comparison_keys(series)
+    styles = series_styles(list(series))
+
+    for axis, name in zip(axes.flat, names):
+        plotted: list[float] = []
+
+        for index, (label, (metrics, _)) in enumerate(series.items()):
+            values = [metrics.get(name, {}).get(k, math.nan) for k in keys]
+            plotted += values
+            sns.lineplot(
+                x=dodged_keys(keys, index, len(series)),
+                y=values,
+                ax=axis,
+                linewidth=2,
+                markersize=7,
+                **styles[label],
+                label=label,
+                legend=False,
+            )
+
+        if name in IDEAL_VALUES:
+            axis.axhline(IDEAL_VALUES[name], color="grey", linestyle="--", linewidth=1)
+
+        axis.set_xticks(keys)
+        axis.set_xlim(keys[0] - 0.5, keys[-1] + 0.5)
+        axis.set_xlabel("multiplicity")
+        axis.set_title(panel_title(name))
+        sns.despine(ax=axis)
+        axis.set_ylim(0.0, y_axis_top(name, plotted))
+
+    for axis in axes.flat[len(names) :]:
+        axis.set_visible(False)
+
+    handles, labels = axes.flat[0].get_legend_handles_labels()
+    figure.legend(handles, labels, loc="lower center", ncol=len(labels))
+    figure.suptitle(f"{title} | {events_caption(series, keys)}")
+    figure.tight_layout(rect=(0.0, 0.05, 1.0, 1.0))
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(output_path, dpi=150)
+    plt.close(figure)
+
+
+def plot_comparison_ratios(
+    series: dict[str, MetricSeries],
+    title: str,
+    ratio_name: str,
+    output_path: Path,
+) -> None:
+
+    first_metrics, _ = next(iter(series.values()))
+    names = ratio_names(first_metrics, ratio_name)
+    keys = comparison_keys(series)
+    styles = series_styles(list(series))
+    sns.set_theme(style="whitegrid", rc={"axes.grid.axis": "y"})
+    figure, axes = plt.subplots(
+        1,
+        len(names),
+        figsize=(4.2 * len(names), 3.8),
+        squeeze=False,
+    )
+
+    for axis, name in zip(axes.flat, names):
+        plotted: list[float] = []
+
+        for index, (label, (metrics, _)) in enumerate(series.items()):
+            values = [metrics.get(name, {}).get(k, math.nan) for k in keys]
+            plotted += values
+            sns.lineplot(
+                x=dodged_keys(keys, index, len(series)),
+                y=values,
+                ax=axis,
+                linewidth=2,
+                markersize=7,
+                **styles[label],
+                label=label,
+                legend=False,
+            )
+
+        plotted += plot_input_line(axis, first_metrics, name, keys)
+        plotted += plot_overlap_line(axis, name)
+
+        axis.legend(loc="best", fontsize=8)
+        axis.set_xticks(keys)
+        axis.set_xlim(keys[0] - 0.5, keys[-1] + 0.5)
+        axis.set_xlabel("multiplicity")
+        axis.set_title(ratio_label(name, ratio_name))
+        sns.despine(ax=axis)
+        axis.set_ylim(y_axis_bottom(plotted), y_axis_top(name, plotted))
+
+    axes.flat[0].set_ylabel(panel_title(ratio_name))
+    figure.suptitle(f"{title} | {ratio_name}")
+    figure.tight_layout()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(output_path, dpi=150)
+    plt.close(figure)

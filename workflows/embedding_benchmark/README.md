@@ -54,6 +54,7 @@ python run.py test -v
 | `spatial-clue` | SpatialTransformer training on the same cohort, average-linkage and CLUE readout (`--out-dim`, `--spatial-dropout`) |
 | `eta-phi-clue` | Benchmark Transformer with eta, sin φ and cos φ inputs and a pairwise geometry bias over them (`--no-geometry-bias`) |
 | `eval-outputs` | Multiplicity-stratified metrics JSON, reports and plots from a completed run's shards |
+| `eval-compare` | Overlay several runs' eval outputs on shared plots (`--series LABEL=RUN[:ROUTE]`) |
 | `comparison-index` | Validate completed four-family export payloads |
 | `timing` / `diagnostics` / `plot` | Timing, latent diagnostics and saved comparison plots |
 | `release` | Build a complete source-only deployment archive |

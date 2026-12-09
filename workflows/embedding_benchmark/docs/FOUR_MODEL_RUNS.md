@@ -222,6 +222,21 @@ python run.py eval-outputs --run "$OUT/max-matched"
 qsub -v HGCAL_EVAL_RUN="$OUT/max-matched" scripts/hpc/run_eval_outputs.pbs
 ```
 
+To overlay routes from different runs on the same plots, run `eval-outputs` for
+each run first, then name each route with a label. A run with several routes,
+such as `pure-and-controls`, needs `:ROUTE`:
+
+```bash
+python run.py eval-compare --output "$OUT/comparison" \
+  --series "transformer=$OUT/pure-and-controls:transformer_clue" \
+  --series "eta-phi + bias=$OUT/eta-phi" \
+  --series "eta-phi inputs=$OUT/eta-phi-no-bias"
+```
+
+It writes `comparison_<clustering>_by_multiplicity.png` and matching metrics JSON
+for each readout present in at least two routes, plus spread- and cosine-ratio
+overlays. Routes scored on different validation events are rejected.
+
 `agglomerative` reclusters the labelled LCs with `hgcal/clustering/` at
 `--distance-threshold` (default 0.05, cosine average linkage); `average_linkage`
 scores the labels the run itself saved. `scripts/hpc/run_four_model.pbs` accepts

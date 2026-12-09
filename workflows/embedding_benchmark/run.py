@@ -79,6 +79,10 @@ COMMANDS = {
         "src/eval_outputs.py",
         "Multiplicity-stratified metrics and plots from exported shards",
     ),
+    "eval-compare": (
+        "src/compare_eval_outputs.py",
+        "Overlay eval-outputs metrics from several runs on shared plots",
+    ),
     "plot": ("src/plot_comparison.py", "Plot a saved comparison"),
     "release": (
         "tools/build_source_release.py",
@@ -106,6 +110,7 @@ COMMAND_GROUPS = {
         "clue-p0",
         "clue-p1",
         "eval-outputs",
+        "eval-compare",
         "plot",
     ),
     "Package source": ("release",),
