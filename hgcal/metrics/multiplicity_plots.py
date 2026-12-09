@@ -19,6 +19,7 @@ from hgcal.metrics.reco_counts import (
     RECO_MULTIPLICITY_RATIO,
     RECO_PURITY,
 )
+from hgcal.metrics.shower_distances import DISTANCE_NAMES, MARGIN_NAME
 
 LINE_COLOR = "#2a6fdb"
 INPUT_LINE_COLOR = "#8a8a8a"
@@ -66,8 +67,16 @@ def ratio_names(
     return [name for name in panel_names(metrics) if ratio_name in name]
 
 
+def is_distance_metric(name: str) -> bool:
+    return name.removeprefix(INPUT_PREFIX) in DISTANCE_NAMES
+
+
 def reco_metric_names(metrics: dict[str, dict[int, float]]) -> list[str]:
-    return [name for name in panel_names(metrics) if not is_ratio_metric(name)]
+    return [
+        name
+        for name in panel_names(metrics)
+        if not is_ratio_metric(name) and not is_distance_metric(name)
+    ]
 
 
 def panel_title(name: str) -> str:
@@ -231,3 +240,56 @@ def plot_ratios(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(output_path, dpi=150)
     plt.close(figure)
+
+
+def distance_plot_names(values: dict[str, dict[int, list[float]]]) -> list[str]:
+    latent = [name for name in DISTANCE_NAMES if name in values]
+
+    return latent or [
+        INPUT_PREFIX + name for name in DISTANCE_NAMES if INPUT_PREFIX + name in values
+    ]
+
+
+def plot_shower_distances(
+    values: dict[str, dict[int, list[float]]],
+    title: str,
+    output_path: Path,
+) -> bool:
+
+    names = distance_plot_names(values)
+
+    if not names:
+        return False
+
+    keys = sorted({k for name in names for k in values[name]})
+    sns.set_theme(style="whitegrid")
+    figure, axes = plt.subplots(
+        len(names),
+        len(keys),
+        figsize=(3.4 * len(keys), 2.8 * len(names)),
+        squeeze=False,
+    )
+
+    for row, name in zip(axes, names):
+        for axis, k in zip(row, keys):
+            events = values[name].get(k, [])
+
+            if events:
+                sns.histplot(x=events, ax=axis, color=LINE_COLOR, bins=30)
+
+            if name.removeprefix(INPUT_PREFIX) == MARGIN_NAME:
+                axis.axvline(
+                    0.0, color=OVERLAP_LINE_COLOR, linestyle=":", linewidth=1.5
+                )
+
+            axis.set_title(f"N = {k} ({len(events)} events)")
+            axis.set_xlabel(panel_title(name))
+            sns.despine(ax=axis)
+
+    figure.suptitle(f"{title} | event-level shower distances (95% energy core)")
+    figure.tight_layout()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(output_path, dpi=150)
+    plt.close(figure)
+
+    return True

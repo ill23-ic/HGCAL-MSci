@@ -301,6 +301,26 @@ class FourModelTests(unittest.TestCase):
                             args.output / "eval_outputs" / name / f"{name}_{kind}.png"
                         ).is_file()
                     )
+                distances = json.loads(
+                    (
+                        args.output
+                        / "eval_outputs"
+                        / name
+                        / f"{name}_shower_distances.json"
+                    ).read_text()
+                )
+                self.assertIn(
+                    "input separation margin (median inter - Q99 intra)",
+                    distances["values"],
+                )
+                self.assertTrue(
+                    (
+                        args.output
+                        / "eval_outputs"
+                        / name
+                        / f"{name}_shower_distances.png"
+                    ).is_file()
+                )
             from comparison_export_index import inspect_run
 
             indexed = inspect_run(args.output, digest, manifest["events"]["val"])

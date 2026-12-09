@@ -27,6 +27,7 @@ from hgcal.metrics.reconstruction import (
     event_counts,
     reconstruction_report,
 )
+from hgcal.metrics.shower_distances import shower_distances
 
 CLUE = "clue"
 AVERAGE_LINKAGE = "average_linkage"
@@ -153,7 +154,11 @@ def write_route_outputs(
     parameters: AgglomerativeParameters,
 ) -> list[Path]:
 
-    from hgcal.metrics.multiplicity_plots import plot_by_multiplicity, plot_ratios
+    from hgcal.metrics.multiplicity_plots import (
+        plot_by_multiplicity,
+        plot_ratios,
+        plot_shower_distances,
+    )
 
     route_dir = run_dir / route
     export = json.loads((route_dir / "EXPORT.json").read_text())
@@ -167,6 +172,14 @@ def write_route_outputs(
         geometry = event_geometry(event.embeddings, event.labels)
         input_geometry = event_geometry(event.positions, event.labels)
         latent_dimensions = int(event.embeddings.shape[1])
+        distances = (
+            shower_distances(event.embeddings, event.labels, event.energy)
+            if has_latent_space
+            else None
+        )
+        input_distances = shower_distances(
+            event.positions, event.labels, event.energy, metric="euclidean"
+        )
 
         for name in clusterings:
             if name == AGGLOMERATIVE and not has_latent_space:
@@ -179,8 +192,10 @@ def write_route_outputs(
 
             reconstruction = event_counts(labels, event.labels, event.energy)
             counts[name].add(reconstruction)
-            stratified[name].add(multiplicity, reconstruction, geometry)
-            stratified[name].add_input_geometry(multiplicity, input_geometry)
+            stratified[name].add(multiplicity, reconstruction, geometry, distances)
+            stratified[name].add_input_geometry(
+                multiplicity, input_geometry, input_distances
+            )
 
     written: list[Path] = []
     destination = output_dir / route
@@ -221,6 +236,17 @@ def write_route_outputs(
             ratio_path = destination / f"{route}_{kind}.png"
             plot_ratios(metrics, n_events, route, ratio_name, ratio_path)
             written.append(ratio_path)
+
+        distance_values = stratified[name].distance_values()
+        distances_path = destination / f"{route}_shower_distances.json"
+        distances_path.write_text(
+            json.dumps({"values": distance_values, "n_events": n_events}, indent=2)
+        )
+        distances_plot = destination / f"{route}_shower_distances.png"
+        written.append(distances_path)
+
+        if plot_shower_distances(distance_values, route, distances_plot):
+            written.append(distances_plot)
 
         ratio_plots_written = True
 

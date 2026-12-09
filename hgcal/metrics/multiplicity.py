@@ -23,6 +23,7 @@ from hgcal.metrics.reco_counts import (
     RECO_PURITY,
     ReconstructionCounts,
 )
+from hgcal.metrics.shower_distances import DISTANCE_NAMES, ShowerDistances
 
 __all__ = [
     "COSINE_RATIO_NAME",
@@ -33,6 +34,7 @@ __all__ = [
     "axis_cosine_ratio",
     "axis_spread_ratio",
     "cosine_ratio",
+    "empty_distance_lists",
     "event_multiplicity",
     "finite_mean_or_nan",
     "load_metrics",
@@ -58,6 +60,22 @@ def finite_mean_or_nan(values: list[float]) -> float:
     return mean_or_nan([value for value in values if math.isfinite(value)])
 
 
+def empty_distance_lists() -> dict[str, list[float]]:
+    return {name: [] for name in DISTANCE_NAMES}
+
+
+def append_distances(
+    lists: dict[str, list[float]], distances: ShowerDistances | None
+) -> None:
+
+    if distances is None:
+        return
+
+    for name, value in distances.values().items():
+        if value is not None and math.isfinite(value):
+            lists[name].append(value)
+
+
 @dataclass
 class MultiplicityBin:
     counts: ReconstructionCounts = field(default_factory=ReconstructionCounts)
@@ -69,6 +87,10 @@ class MultiplicityBin:
     axis_cosine_ratios: list[np.ndarray] = field(default_factory=list)
     input_cosine_ratios: list[float] = field(default_factory=list)
     input_axis_cosine_ratios: list[np.ndarray] = field(default_factory=list)
+    distances: dict[str, list[float]] = field(default_factory=empty_distance_lists)
+    input_distances: dict[str, list[float]] = field(
+        default_factory=empty_distance_lists
+    )
     n_events: int = 0
 
 
@@ -107,11 +129,13 @@ class MultiplicityStratifiedReco:
         multiplicity: int,
         counts: ReconstructionCounts,
         geometry: EventGeometry,
+        distances: ShowerDistances | None = None,
     ) -> None:
 
         bins = self.bins.setdefault(multiplicity, MultiplicityBin())
         bins.counts.add(counts)
         bins.n_events += 1
+        append_distances(bins.distances, distances)
         ratio, axis_ratio = spread_ratio(geometry), axis_spread_ratio(geometry)
         cosine, axis_cosine = cosine_ratio(geometry), axis_cosine_ratio(geometry)
 
@@ -127,9 +151,11 @@ class MultiplicityStratifiedReco:
         self,
         multiplicity: int,
         geometry: EventGeometry,
+        distances: ShowerDistances | None = None,
     ) -> None:
 
         bins = self.bins.setdefault(multiplicity, MultiplicityBin())
+        append_distances(bins.input_distances, distances)
         ratio, axis_ratio = spread_ratio(geometry), axis_spread_ratio(geometry)
         cosine, axis_cosine = cosine_ratio(geometry), axis_cosine_ratio(geometry)
 
@@ -145,8 +171,27 @@ class MultiplicityStratifiedReco:
     def n_events(self) -> dict[int, int]:
         return {key: self.bins[key].n_events for key in sorted(self.bins)}
 
+    def distance_values(self) -> dict[str, dict[int, list[float]]]:
+        keys = sorted(self.bins)
+        values = {
+            prefix + name: {k: getattr(self.bins[k], attribute)[name] for k in keys}
+            for prefix, attribute in (
+                ("", "distances"),
+                (INPUT_PREFIX, "input_distances"),
+            )
+            for name in DISTANCE_NAMES
+        }
+
+        return {
+            name: per_bin for name, per_bin in values.items() if any(per_bin.values())
+        }
+
     def metrics(self) -> dict[str, dict[int, float]]:
         keys = sorted(self.bins)
+        distance_means = {
+            name: {k: finite_mean_or_nan(per_bin[k]) for k in keys}
+            for name, per_bin in self.distance_values().items()
+        }
 
         return {
             RECO_EFFICIENCY: {k: self.bins[k].counts.efficiency for k in keys},
@@ -186,6 +231,7 @@ class MultiplicityStratifiedReco:
                 {k: self.bins[k].input_axis_cosine_ratios for k in keys},
                 INPUT_PREFIX,
             ),
+            **distance_means,
         }
 
 

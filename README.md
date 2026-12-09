@@ -102,6 +102,7 @@ comparing numbers across workflows.
 | Embedding | `knn_purity.py`, `pair_roc_auc.py` | `cosine_knn_purity`, `cosine_roc_auc` |
 | Reconstruction (eval-outputs) | `reco_counts.py` | `reco efficiency`, `reco purity`, `reco multiplicity ratio` |
 | Latent geometry (eval-outputs) | `latent_spread_ratio.py`, `latent_cosine_ratio.py` | spread and cosine ratios, per dimension and on input positions |
+| Shower distances (eval-outputs) | `shower_distances.py` | median inter-shower distance, Q99 intra-shower distance, margin and ratio |
 
 - Partition: rejected labels are singletons or one group for ARI; `none`, `nan` or
   `zero` for undefined scores. Pair scores never count rejected LCs as positive.
@@ -163,7 +164,11 @@ at a distance threshold (cosine average linkage by default).
 `eval_outputs/<route>/` from their exported shards: `*_metrics.json`,
 `*_by_multiplicity.png` and `*_report.txt` per clustering (`clue`, the run's
 `average_linkage` labels, and `agglomerative` at a fixed threshold), plus
-`*_spread_ratio.png` and `*_cosine_ratio.png` per route. Only truth-labelled LCs
+`*_spread_ratio.png`, `*_cosine_ratio.png`, `*_shower_distances.json` and
+`*_shower_distances.png` per route. Shower distances follow Fig. 1 of the CML
+paper (Marriott-Clarke et al.): 95%-energy shower cores, cosine distance on the
+embedding (Euclidean on input positions), Q99 of same-shower pairs, median of
+different-shower pairs and their margin; the JSON keeps per-event values. Only truth-labelled LCs
 are scored. Pass `--no-eval-outputs` to skip, or produce them for an existing run:
 
 ```bash

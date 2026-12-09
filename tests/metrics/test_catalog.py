@@ -7,6 +7,7 @@ from hgcal.metrics import catalog, evaluate_event
 from hgcal.metrics.geometry import event_geometry
 from hgcal.metrics.multiplicity import MultiplicityStratifiedReco
 from hgcal.metrics.reco_counts import event_counts
+from hgcal.metrics.shower_distances import shower_distances
 
 METRICS_DIR = Path(__file__).resolve().parents[2] / "hgcal/metrics"
 
@@ -46,9 +47,11 @@ class CatalogTests(unittest.TestCase):
             2,
             event_counts(labels, labels, np.ones(4)),
             event_geometry(embeddings, labels),
+            shower_distances(embeddings + 1.0, labels, np.ones(4)),
         )
         known = catalog.by_key().keys()
         metrics = stratified.metrics()
+        self.assertIn("median inter-shower distance", metrics)
         for name in metrics:
             base = name.removeprefix("input ").split(" dim ")[0]
             self.assertIn(base, known)
