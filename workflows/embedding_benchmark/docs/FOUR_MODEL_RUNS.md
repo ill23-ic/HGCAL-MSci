@@ -198,9 +198,34 @@ By default the learned pairwise attention bias is driven by differences of
 extra inputs. Width, depth, heads, output dimension and dropout come from the
 reference run's `models.transformer`. Checkpoints go to `eta_phi_transformer/`;
 the exported route is `eta_phi_infonce`, scored like `spatial_infonce`.
+### From a fresh CX3 account
+
+Your own account needs the data, a matching Python and native CLUE; the
+historical reference under another account is not required, because the
+registered cohort is reproducible from the data (the regenerated
+`manifest.json.gz` matches the registered SHA-256 byte for byte).
+
+1. On your Mac: `bash scripts/hpc/upload_inputs_from_mac.sh USER@login.cx3.hpc.imperial.ac.uk`
+   copies `closeby_layer_clusters` and the PyPI CLUEstering 2.14.0 source to
+   `~/HGCAL/` over one login and checks every file's SHA-256.
+2. On CX3, at the repository root: `uv sync --frozen` (torch 2.1.2, NumPy 1.25.1,
+   SciPy 1.11.1). Then install native CLUE, either the wheel
+   (`uv pip install --python .venv/bin/python CLUEstering==2.14.0`, glibc >= 2.34)
+   or a source build from the benchmark root:
+   `qsub -v HGCAL_BUILD_PYTHON=python3 scripts/hpc/build_cluestering_cpu.pbs`.
+3. From the benchmark root: `bash scripts/hpc/queue_eta_phi.sh --check`, then
+   `--submit`. The check verifies the runtime, CLUE and the regenerated manifest
+   before anything is queued. Submission queues a new reference pair (100 epochs,
+   uncapped, dropout 0, microbatch 8; skipped if `HGCAL_REFERENCE_RUN` names an
+   existing reference), the reference's common-CLUE controls, the eta-phi pilot and
+   both eta-phi runs, with dependencies. Everything goes under
+   `HGCAL_ETA_PHI_OUT` (default `~/HGCAL/eta-phi-YYYYMMDD`), with logs and
+   `SUBMISSIONS.tsv`. A new reference, like the historical one, also scores the
+   test split; the eta-phi and CLUE routes never open it.
+
 Run the default and `--no-geometry-bias` variants, then pull both back and
-analyse them with `notebooks/eta_phi_hpc_results.ipynb` (paths via
-`HGCAL_ETA_PHI_RUN`, `HGCAL_ETA_PHI_NO_BIAS_RUN`, `HGCAL_REFERENCE_RUN` and,
+analyse them with `notebooks/eta_phi_hpc_results.ipynb` (set `HGCAL_ETA_PHI_OUT`
+to the queue folder, or individual paths via `HGCAL_ETA_PHI_RUN`, `HGCAL_ETA_PHI_NO_BIAS_RUN`, `HGCAL_REFERENCE_RUN` and,
 for the reference Transformer's CLUE readout, a `pure-clue --common-controls`
 run in `HGCAL_PURE_RUN`).
 

@@ -18,7 +18,9 @@ build="$base/build-${PBS_JOBID:?}-cpuonly-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir "$build"
 exec > >(tee "$build/build.log") 2>&1
 cd "$build"
-py="$HOME/HGCAL/HGCAL-MSci/local/venv/bin/python"
+# HGCAL_BUILD_PYTHON: any Python 3.11 with pip and torch 2.1.2, NumPy 1.25.1 and
+# SciPy 1.11.1, e.g. the loaded PyTorch module's python3.
+py="${HGCAL_BUILD_PYTHON:-$HOME/HGCAL/HGCAL-MSci/local/venv/bin/python}"
 export PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1
 export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4 CMAKE_BUILD_PARALLEL_LEVEL=4
 export BOOST_ROOT="${EBROOTBOOST:?Boost module did not define EBROOTBOOST}"
