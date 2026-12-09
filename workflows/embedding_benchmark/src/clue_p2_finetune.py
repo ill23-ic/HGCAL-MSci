@@ -48,6 +48,10 @@ TRAIN_CFG = dict(epochs=20, batch_size=8, microbatch_size=8, lr=1e-4,
                  warmup=.05)
 CHUNK = 1024
 INFER_BATCH = 8
+# compare bootstrap.csv keeps its four-statistic schema; p1.bootstrap_deltas may
+# report additional statistics for stage-B releases.
+COMPARE_BOOTSTRAP_STATS = ('mean_event_ari', 'matching_efficiency',
+                           'matching_purity', 'f1')
 READOUTS = ('frozen', 'retuned', 'average_linkage')
 FROZEN_P2 = dict(space='unit', weight='E', kernel=LOSS_KERNEL,
                  params=dict(LOSS_CLUE))
@@ -539,7 +543,8 @@ def run_compare(args):
                 arm_matching_purity=pooled_arm['matching_purity'],
                 a0_matching_purity=pooled_base['matching_purity']))
             for row in p1.bootstrap_deltas(s_arm, s_base):
-                boot_rows.append(dict(arm=arm, readout=readout, **row))
+                if row['statistic'] in COMPARE_BOOTSTRAP_STATS:
+                    boot_rows.append(dict(arm=arm, readout=readout, **row))
         diag_path = directory / 'diag_category_totals.csv'
         arm_diag = {}
         if diag_path.is_file():

@@ -406,7 +406,7 @@ def mining_term(z_unit, labels, energy, forest):
                             - pair_distance(z_unit, i, p)).square().mean())
     primary = primary_roots(
         dict(is_seed=forest['is_seed'], root=forest['root']),
-        labels_np, energy_np)
+        labels_np, energy_np, same_truth_seed=True)
     attract = [(int(r), int(p)) for s, p in primary.items() if p is not None
                for r in np.flatnonzero(forest['is_seed'] & (labels_np == s))
                if int(r) != p]

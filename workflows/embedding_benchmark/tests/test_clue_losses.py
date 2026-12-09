@@ -26,6 +26,20 @@ class TermTests(unittest.TestCase):
     def setUpClass(cls):
         torch.set_num_threads(1)
 
+    def test_mining_does_not_pull_a_seed_towards_another_truth_shower(self):
+        labels = torch.tensor([1, 0, 0])
+        energy = torch.tensor([4.0, 2.0, 0.75])
+        for backend in ("reference", "torch"):
+            with self.subTest(backend=backend):
+                angles = torch.tensor([0.0, 0.05, 0.8], requires_grad=True)
+                points = torch.stack((angles.cos(), angles.sin(), angles * 0), dim=1)
+                forest = cl.hard_forest(points, energy, backend=backend)
+                self.assertEqual(forest["parent"].tolist(), [-1, 0, -1])
+                loss = cl.mining_term(points, labels, energy, forest)
+                (grad,) = torch.autograd.grad(loss, angles)
+                self.assertLess(float(grad[1]), 0.0)
+                self.assertEqual(float(grad[2]), 0.0)
+
     def test_finite_losses_and_grads(self):
         names = ("contamination", "follower", "seed", "mining")
         for backend in ("reference", "torch"):

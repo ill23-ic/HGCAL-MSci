@@ -9,6 +9,7 @@ Run commands from the benchmark root, one directory above this folder.
 | [FOUR_MODEL_RUNS.md](FOUR_MODEL_RUNS.md) | Pure CLUE, matched Max and recipe-style Max, with archived-weight common-CLUE controls |
 | [RUN_IMPLEMENTATION_AUDIT.md](RUN_IMPLEMENTATION_AUDIT.md) | Implemented capabilities, validation and scientific limits |
 | [PR5_REVIEW_AUDIT.md](PR5_REVIEW_AUDIT.md) | Four-model launch compatibility, cyclic CLUE repairs and P0 replay |
+| [STAGE_B2.md](STAGE_B2.md) | Stage B2 smooth-kernel campaign: results root, phases and retry rules |
 | [BENCHMARK.md](BENCHMARK.md) | Paired benchmark methodology, data selection, loss and metrics |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Source responsibilities and dependency flow |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Source-only packaging, tests and HPC path rules |
