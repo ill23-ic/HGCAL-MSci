@@ -68,7 +68,7 @@ def link_subtypes(res, truth, cand_idx):
     return cross, subtype
 
 
-def primary_roots(res, truth, energy):
+def primary_roots(res, truth, energy, *, same_truth_seed=False):
     """Seed whose basin holds the most s-truth energy (tie: lower index)."""
     primary = {}
     for s in np.unique(truth[truth >= 0]):
@@ -76,7 +76,7 @@ def primary_roots(res, truth, energy):
         basin = {}
         roots = np.unique(res['root'][mask])
         for r in roots:
-            if res['is_seed'][r]:
+            if res['is_seed'][r] and (not same_truth_seed or truth[r] == s):
                 basin[int(r)] = float(energy[(truth == s) & (res['root'] == r)].sum())
         positive = [r for r, e in basin.items() if e > 0]
         primary[int(s)] = min(positive, key=lambda r: (-basin[r], r)) if positive else None
