@@ -5,19 +5,24 @@ Choose a workflow by its input and operation:
 
 | Workflow | What it does | Code |
 |---|---|---|
-| **Embedding benchmark** | Compare Transformer, DynamicEdgeConv and Max GeoTransformer embeddings; evaluate average-linkage and CLUE readouts; includes pure-CLUE controls | [workflows/embedding_benchmark/](workflows/embedding_benchmark/) |
+| **Embedding benchmark** | Compare Transformer, DynamicEdgeConv, Max GeoTransformer and SpatialTransformer embeddings; evaluate average-linkage and CLUE readouts; includes pure-CLUE controls | [workflows/embedding_benchmark/](workflows/embedding_benchmark/) |
 | **Raw CLUE baseline** | Run pinned external CaloEmbed CLUE on raw HDF5 coordinates, without training | [workflows/raw_clue_baseline/](workflows/raw_clue_baseline/) |
 | **Learned coordinates + CLUE** | Train local-attention 3D coordinates with margin loss, then cluster with hard CLUE | [workflows/learned_coordinates_clue/](workflows/learned_coordinates_clue/) |
 
 ## Start here
 
-From repository root, using an existing suitable environment:
+From repository root, create the pinned environment with uv (`torch 2.1.2`,
+`numpy 1.25.1`, `scipy 1.11.1`, Python 3.11) or use an existing suitable one:
 
 ```bash
+uv sync --frozen
+.venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/ty check
 python run.py --help
 python run.py embedding --help
 python run.py embedding train-pair --help
 python run.py embedding uncapped-sweep --help
+python run.py embedding spatial-clue --help
+python run.py embedding eval-outputs --help
 python run.py raw-clue --help
 python run.py learned-clue --help
 python run.py embedding test -v
@@ -34,6 +39,7 @@ it. Existing PBS/source-release recipes start from workflows/embedding_benchmark
 HGCAL-MSci/
 ├── run.py                          # One workflow menu
 ├── hgcal/
+│   ├── clustering/                  # Agglomerative clustering on embeddings
 │   ├── data/
 │   └── metrics/
 ├── workflows/
@@ -78,32 +84,59 @@ The return also contains per-truth fragmentation and per-reco mixing tables.
 These tables contain NumPy values; use the workflow's array-aware result writer.
 This interface scores a single event; it does not select or tune a readout.
 
-- `partition.py`: ARI and pair precision/recall/F1; choose singleton or grouped
-  rejected labels for ARI and `none`, `nan` or `zero` for undefined partition
-  scores. Pair scores never count rejected LCs as positive pairs.
-- `matching.py`: benchmark one-to-one matching, maximising eligible cardinality
-  then shared energy, plus the legacy 70% and squared-energy scores. Matching
-  uses only truth-labelled LC energy. The compatibility `event_metrics()` and
-  `summary.summarize()` keep the benchmark's original field names; the public
-  interface prefixes matching and legacy score names with `benchmark_`.
-- `caloembed.py`: independently implemented CaloEmbed recipe. Its purity uses
-  squared-energy overlap and a strict score threshold. Efficiency combines
-  all qualifying reco objects pointing to each CP and uses that CP's retained
-  LC energy as denominator. Pass the complete `cp_energies` vector, including
-  CPs with no LCs, and valid nonnegative CP indices for every LC. The public
-  interface includes `caloembed_` scores only when this vector is supplied.
-- `energy.py`: truth-group-averaged completeness/contamination on labelled LCs,
-  fragmentation/mixing, energy-attribution ceiling and rejected energy with an
-  explicit all-LC or labelled-LC denominator. Effective fragment counts are
-  conditional on assigned energy; interpret them with assigned fractions.
-- `embedding.py`: deterministic pair sampling, cosine ROC AUC and nearest-neighbour
-  diagnostics. Recall@k preserves the input dtype and uses a `1e-12` norm floor.
+Each metric lives in its own flat module whose docstring states the exact
+definition, thresholds and undefined-value policy. `catalog.py` lists every output
+key with its module, function, family and one-line definition;
+`tests/metrics/test_catalog.py` fails if a metric module or an `evaluate_event`
+key is not catalogued. Purity, efficiency, contamination and reco/truth ratio exist
+in several families with different definitions; output keys carry the family
+prefix (`benchmark_`, `caloembed_`, `reco `), so check `catalog.by_family()` before
+comparing numbers across workflows.
+
+| Family | Modules | Output keys |
+|---|---|---|
+| Partition | `ari.py`, `pair_scores.py` | `ari`, `pair_precision`, `pair_recall`, `pair_f1` |
+| Benchmark matching | `shower_matching.py` | `benchmark_matching_*`, `benchmark_legacy_*`, `benchmark_reco_truth_ratio` |
+| CaloEmbed | `caloembed_purity.py`, `caloembed_efficiency.py`, `caloembed_number_ratio.py` | `caloembed_*` |
+| Energy | `energy_completeness.py`, `rejected_energy.py`, `fragmentation.py`, `energy_ceiling.py` | `energy_*`, `rejected_energy_fraction_*`, fragmentation tables |
+| Embedding | `knn_purity.py`, `pair_roc_auc.py` | `cosine_knn_purity`, `cosine_roc_auc` |
+| Reconstruction (eval-outputs) | `reco_counts.py` | `reco efficiency`, `reco purity`, `reco multiplicity ratio` |
+| Latent geometry (eval-outputs) | `latent_spread_ratio.py`, `latent_cosine_ratio.py` | spread and cosine ratios, per dimension and on input positions |
+| Shower distances (eval-outputs) | `shower_distances.py` | median inter-shower distance, Q99 intra-shower distance, margin and ratio |
+
+- Partition: rejected labels are singletons or one group for ARI; `none`, `nan` or
+  `zero` for undefined scores. Pair scores never count rejected LCs as positive.
+- Benchmark matching: one-to-one, maximising eligible cardinality then shared
+  energy, on truth-labelled LC energy only, plus the legacy 70% and
+  squared-energy scores. `event_metrics()` and `summary.summarize()` keep the
+  frozen benchmark field names; `evaluate_event` adds the `benchmark_` prefix.
+- CaloEmbed: independent implementation of the pinned recipe. Purity uses
+  squared-energy overlap and a strict score threshold; efficiency combines all
+  qualifying reco objects pointing to each CP over that CP's retained LC energy.
+  Pass the complete `cp_energies` vector, including CPs with no LCs, and valid
+  nonnegative CP indices for every LC; `caloembed_` keys appear only then.
+- Energy: completeness/contamination are averaged over truth showers on labelled
+  LCs; rejected energy needs an explicit all-LC or labelled-LC denominator.
+  Effective fragment counts are conditional on assigned energy.
+- Embedding: recall@k preserves the input dtype and uses a `1e-12` norm floor;
   kNN purity uses float64 and replaces zero norms only by default.
-- `summary.py`: event means, pooled count ratios, benchmark-compatible summaries
-  and paired event bootstrap. Pairing aligns unique, source-qualified `event_id`
-  values and requires matching `source_sha256` and `selection_digest` fields.
-  IDs accept integers, nonempty strings and nonempty tuples or their JSON list
-  equivalents. Differences are right minus left. Scores must be finite.
+- Reconstruction: counts pooled over events. A sim shower is matched when one
+  reco cluster holds at least 70% of its energy; a reco cluster is pure when its
+  impurity is below 0.8. `load_metrics()` renames the pre-1.1.0 keys
+  `efficiency`, `purity` and `multiplicity ratio` when reading older files.
+
+Support modules: `validation.py` (input checks and `fraction`), `geometry.py`
+(per-event centroids, spreads and cosines), `multiplicity.py` and
+`multiplicity_plots.py` (binning by truth multiplicity, JSON and plots; plots need
+matplotlib and seaborn) and `summary.py` (event means, pooled ratios,
+benchmark-compatible summaries and paired event bootstrap). Pairing aligns unique,
+source-qualified `event_id` values and requires matching `source_sha256` and
+`selection_digest` fields. IDs accept integers, nonempty strings and nonempty
+tuples or their JSON list equivalents. Differences are right minus left; scores
+must be finite. The former family modules `partition`, `matching`, `caloembed`,
+`energy`, `embedding` and `reconstruction` remain as re-exports, so existing
+imports resolve to the same function objects. `METRICS_VERSION` 1.1.0 marks the
+renamed `benchmark_reco_truth_ratio` and `reco ` output keys; values are unchanged.
 
 Parity tests compare against the frozen benchmark, historical grouping metrics,
 fragmentation and the clean pinned external CaloEmbed checkout:
@@ -121,6 +154,33 @@ New benchmark releases include and hash `hgcal/` and can be built with standard-
 Python. P2 and the comparison index can load the benchmark reference without the
 shared package. Max average-linkage evaluation and pure-CLUE historical replay
 use frozen benchmark scorers.
+
+`hgcal/clustering/agglomerative.py` builds one SciPy linkage per event and cuts it
+at a distance threshold (cosine average linkage by default).
+
+## Eval outputs in comparison runs
+
+`pure-clue`, `max-geo-clue` and `spatial-clue` runs finish by writing
+`eval_outputs/<route>/` from their exported shards: `*_metrics.json`,
+`*_by_multiplicity.png` and `*_report.txt` per clustering (`clue`, the run's
+`average_linkage` labels, and `agglomerative` at a fixed threshold), plus
+`*_spread_ratio.png`, `*_cosine_ratio.png`, `*_shower_distances.json` and
+`*_shower_distances.png` per route. Shower distances follow Fig. 1 of the CML
+paper (Marriott-Clarke et al.): 95%-energy shower cores, cosine distance on the
+embedding (Euclidean on input positions), Q99 of same-shower pairs, median of
+different-shower pairs and their margin; the JSON keeps per-event values. Only truth-labelled LCs
+are scored. Pass `--no-eval-outputs` to skip, or produce them for an existing run:
+
+```bash
+python run.py embedding eval-outputs --run /path/to/completed/run
+```
+
+## Tooling
+
+`pyproject.toml` and `uv.lock` define the environment. ruff formats and lints all
+code except `archive/` and the hash-pinned sources listed under `[tool.ruff]`;
+those keep their original bytes. ty checks the same files: findings are errors in
+code added since type checking was adopted and warnings elsewhere.
 
 ## Extracted data and workflow dependencies
 

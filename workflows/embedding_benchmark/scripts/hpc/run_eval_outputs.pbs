@@ -1,0 +1,23 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -N hgeval
+#PBS -l select=1:ncpus=4:mem=16gb
+#PBS -l walltime=02:00:00
+#PBS -j oe
+# Submit from the benchmark root:
+#   qsub -v HGCAL_EVAL_RUN=/absolute/completed/run scripts/hpc/run_eval_outputs.pbs
+# Optional: HGCAL_EVAL_OUTPUT (default RUN/eval_outputs), HGCAL_EVAL_ARGS (extra options),
+# HGCAL_PYTHON (interpreter with numpy, scipy, matplotlib and seaborn, e.g. the uv .venv).
+set -eo pipefail
+cd "${PBS_O_WORKDIR:?Submit from benchmark root}"
+set -u
+run="${HGCAL_EVAL_RUN:?Absolute path of a completed pure-clue, max-geo-clue or spatial-clue run}"
+[[ "$run" == /* && -f "$run/RUN.json" ]] || { echo "Missing completed run: $run" >&2; exit 1; }
+python="${HGCAL_PYTHON:-$PBS_O_WORKDIR/../../.venv/bin/python}"
+[[ -x "$python" ]] || { echo "Missing interpreter: $python (run uv sync --frozen at the repository root or set HGCAL_PYTHON)" >&2; exit 1; }
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONUNBUFFERED=1
+[[ ! -f SHA256SUMS ]] || sha256sum --quiet -c SHA256SUMS
+arguments=(--run "$run")
+if [[ -n "${HGCAL_EVAL_OUTPUT:-}" ]]; then arguments+=(--output "$HGCAL_EVAL_OUTPUT"); fi
+# shellcheck disable=SC2086
+"$python" -u run.py eval-outputs "${arguments[@]}" ${HGCAL_EVAL_ARGS:-}

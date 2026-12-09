@@ -51,6 +51,8 @@ python run.py test -v
 | `continuation-study` / `continuation-summary` | Source-pinned Transformer continuation and reporting |
 | `uncapped-pair` | Uncapped memory check and paired 100-epoch workflow |
 | `pure-clue` / `max-geo-clue` | Pure/common CLUE controls and Max GeoTransformer training/readout |
+| `spatial-clue` | SpatialTransformer training on the same cohort, average-linkage and CLUE readout (`--out-dim`, `--spatial-dropout`) |
+| `eval-outputs` | Multiplicity-stratified metrics JSON, reports and plots from a completed run's shards |
 | `comparison-index` | Validate completed four-family export payloads |
 | `timing` / `diagnostics` / `plot` | Timing, latent diagnostics and saved comparison plots |
 | `release` | Build a complete source-only deployment archive |

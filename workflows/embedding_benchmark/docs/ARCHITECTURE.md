@@ -15,7 +15,8 @@ batch orchestration and documentation are separated from executable source.
 | Experiment entry points | `benchmark.py`, `next_experiments.py`, `experiment_job_specs.py`: original run, controlled runs and JSON job plans |
 | Uncapped Transformer sweep | `uncapped_transformer_sweep.py`: ranked epoch/dimension/depth plans, profiling and bounded PBS lanes |
 | Training diagnostics | `run_diagnostics.py`: fixed-event embedding snapshots and geometry during training |
-| CLUE comparison routes | `run_pure_clue.py`, `run_max_geo_clue.py`, `clue_comparison_runs.py`: raw-coordinate controls, frozen embeddings and Max variants |
+| CLUE comparison routes | `run_pure_clue.py`, `run_max_geo_clue.py`, `run_spatial_clue.py`, `clue_comparison_runs.py`: raw-coordinate controls, frozen embeddings, Max variants and the SpatialTransformer (`spatial_transformer.py`) |
+| Eval outputs | `eval_outputs.py`: multiplicity-stratified reconstruction metrics and plots from exported shards, using `hgcal/metrics/` and `hgcal/clustering/` |
 | Comparison exports | `comparison_export_index.py`: validation and indexing of completed routes |
 | Historical studies | `transformer_study.py`, `summarize_transformer_study.py`, `uncapped100.py`: continuation replay and uncapped study |
 | Analysis and profiling | `latent_diagnostics.py`, `compare_timing.py`, `plot_comparison.py`, `profile_training_resources.py` |

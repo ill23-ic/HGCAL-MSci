@@ -1,0 +1,139 @@
+[project]
+name = "hgcal-msci"
+version = "0.1.0"
+description = "HGCAL shower clustering workflows"
+requires-python = "==3.11.*"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "numpy==1.25.1",
+    "pyyaml>=6.0.4",
+    "scipy==1.11.1",
+    "seaborn>=0.13.2",
+    "torch==2.1.2",
+]
+
+[tool.uv]
+package = false
+exclude-newer = "2026-12-01T00:00:00Z"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+    "ty>=0.0.115",
+]
+
+[tool.ruff]
+# Sources pinned by hash for replay and resume keep their original bytes.
+extend-exclude = [
+    "archive",
+    "hgcal/data/contract.py",
+    "workflows/embedding_benchmark/src/advanced_experiments.py",
+    "workflows/embedding_benchmark/src/benchmark.py",
+    "workflows/embedding_benchmark/src/clue_diagnostics.py",
+    "workflows/embedding_benchmark/src/clue_losses.py",
+    "workflows/embedding_benchmark/src/clue_p0_pilot.py",
+    "workflows/embedding_benchmark/src/clue_p1_tune.py",
+    "workflows/embedding_benchmark/src/clue_p2_finetune.py",
+    "workflows/embedding_benchmark/src/clue_readout.py",
+    "workflows/embedding_benchmark/src/clue_reference.py",
+    "workflows/embedding_benchmark/src/clue_soft_membership.py",
+    "workflows/embedding_benchmark/src/data.py",
+    "workflows/embedding_benchmark/src/embedding_objectives.py",
+    "workflows/embedding_benchmark/src/evaluate.py",
+    "workflows/embedding_benchmark/src/io_utils.py",
+    "workflows/embedding_benchmark/src/latent_diagnostics.py",
+    "workflows/embedding_benchmark/src/metrics.py",
+    "workflows/embedding_benchmark/src/models.py",
+    "workflows/embedding_benchmark/src/next_experiments.py",
+    "workflows/embedding_benchmark/src/run_diagnostics.py",
+    "workflows/embedding_benchmark/src/train.py",
+    "workflows/embedding_benchmark/src/transformer_study.py",
+]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+# Launchers extend sys.path before importing; no workflow is installed.
+ignore = ["E402", "E741"]
+
+[tool.ty.src]
+exclude = [
+    "archive",
+    "hgcal/data/contract.py",
+    "workflows/embedding_benchmark/src/advanced_experiments.py",
+    "workflows/embedding_benchmark/src/benchmark.py",
+    "workflows/embedding_benchmark/src/clue_diagnostics.py",
+    "workflows/embedding_benchmark/src/clue_losses.py",
+    "workflows/embedding_benchmark/src/clue_p0_pilot.py",
+    "workflows/embedding_benchmark/src/clue_p1_tune.py",
+    "workflows/embedding_benchmark/src/clue_p2_finetune.py",
+    "workflows/embedding_benchmark/src/clue_readout.py",
+    "workflows/embedding_benchmark/src/clue_reference.py",
+    "workflows/embedding_benchmark/src/clue_soft_membership.py",
+    "workflows/embedding_benchmark/src/data.py",
+    "workflows/embedding_benchmark/src/embedding_objectives.py",
+    "workflows/embedding_benchmark/src/evaluate.py",
+    "workflows/embedding_benchmark/src/io_utils.py",
+    "workflows/embedding_benchmark/src/latent_diagnostics.py",
+    "workflows/embedding_benchmark/src/metrics.py",
+    "workflows/embedding_benchmark/src/models.py",
+    "workflows/embedding_benchmark/src/next_experiments.py",
+    "workflows/embedding_benchmark/src/run_diagnostics.py",
+    "workflows/embedding_benchmark/src/train.py",
+    "workflows/embedding_benchmark/src/transformer_study.py",
+]
+
+[tool.ty.environment]
+extra-paths = [
+    "archive/grouping_lab/hgcal_eval",
+    "archive/grouping_lab/hgcal_lab",
+    "workflows",
+    "workflows/embedding_benchmark/src",
+    "workflows/embedding_benchmark/tests",
+]
+
+[tool.ty.analysis]
+# Native, external or workflow-specific packages that are not part of the uv environment.
+allowed-unresolved-imports = [
+    "CLUEstering",
+    "caloembed.**",
+    "h5py",
+    "modal",
+    "pandas",
+    "pyarrow.**",
+    "pytest",
+]
+
+# Code written before type checking was adopted reports inference findings as warnings.
+[[tool.ty.overrides]]
+include = [
+    "run.py",
+    "hgcal/data",
+    "hgcal/metrics/__init__.py",
+    "hgcal/metrics/caloembed.py",
+    "hgcal/metrics/embedding.py",
+    "hgcal/metrics/energy.py",
+    "hgcal/metrics/matching.py",
+    "hgcal/metrics/partition.py",
+    "hgcal/metrics/summary.py",
+    "tests/test_*.py",
+    "tests/metrics/test_parity.py",
+    "workflows",
+]
+exclude = [
+    "workflows/embedding_benchmark/src/eval_outputs.py",
+    "workflows/embedding_benchmark/src/run_spatial_clue.py",
+    "workflows/embedding_benchmark/src/spatial_transformer.py",
+]
+
+[tool.ty.overrides.rules]
+invalid-argument-type = "warn"
+invalid-assignment = "warn"
+invalid-type-form = "warn"
+missing-attribute = "warn"
+missing-union-attribute = "warn"
+no-matching-overload = "warn"
+not-subscriptable = "warn"
+unsupported-operator = "warn"
+
+[tool.ty.terminal]
+error-on-warning = false

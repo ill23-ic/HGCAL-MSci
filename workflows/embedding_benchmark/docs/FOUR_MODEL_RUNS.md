@@ -166,3 +166,37 @@ the saved historical summary within absolute tolerance 1e-7. A discrepancy write
 `*_historical_replay.json` and aborts completion. This is intended to expose,
 rather than hide, the previously recorded cache/main-evaluation discrepancy;
 this implementation alone does not resolve that historical issue.
+
+## SpatialTransformer route and eval outputs
+
+`spatial-clue` trains the SpatialTransformer (`src/spatial_transformer.py`) on the
+same reference cohort, loss, schedule and budget as matched Max. It needs no
+CaloEmbed checkout. Checkpoints go to `spatial_transformer/`; the exported route is
+`spatial_infonce`, clustered with CLUE on unit-normalised embeddings and with the
+tuned average-linkage cut. `--out-dim` sets the latent dimensions (default 3) and
+`--spatial-dropout` the encoder dropout (default 0.1).
+
+```bash
+python run.py spatial-clue --source-run "$REF" --data-dir "$DATA" \
+  --device cuda --pilot-only --output "$OUT/pilot-spatial"
+python run.py spatial-clue --source-run "$REF" --data-dir "$DATA" \
+  --device cuda --output "$OUT/spatial"
+```
+
+Every `pure-clue`, `max-geo-clue` and `spatial-clue` run now ends by writing
+`eval_outputs/<route>/` after `RUN.json` is complete. These files are derived from
+the shards and are not listed in the pinned artifacts. matplotlib and seaborn are
+checked before any data is read; pass `--no-eval-outputs` in an environment without
+them. For a run that already exists:
+
+```bash
+python run.py eval-outputs --run "$OUT/max-matched"
+qsub -v HGCAL_EVAL_RUN="$OUT/max-matched" scripts/hpc/run_eval_outputs.pbs
+```
+
+`agglomerative` reclusters the labelled LCs with `hgcal/clustering/` at
+`--distance-threshold` (default 0.05, cosine average linkage); `average_linkage`
+scores the labels the run itself saved. `scripts/hpc/run_four_model.pbs` accepts
+`spatial-clue` and `eval-outputs` argument lists. To use the uv environment on HPC,
+run `uv sync --frozen` at the repository root and set `HGCAL_PYTHON` to its
+`.venv/bin/python`.
