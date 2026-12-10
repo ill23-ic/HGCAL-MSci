@@ -207,7 +207,8 @@ registered cohort is reproducible from the data (the regenerated
 
 1. On your Mac: `bash scripts/hpc/upload_inputs_from_mac.sh USER@login.cx3.hpc.imperial.ac.uk`
    copies `closeby_layer_clusters` and the PyPI CLUEstering 2.14.0 source to
-   `~/HGCAL/` over one login and checks every file's SHA-256.
+   your CX3 `hgcal_shared` checkout (git-ignored `CLUEEEE/` and `local/builds/`)
+   over one login and checks every file's SHA-256.
 2. On CX3, at the repository root: `uv sync --frozen` (torch 2.1.2, NumPy 1.25.1,
    SciPy 1.11.1). Then install native CLUE, either the wheel
    (`uv pip install --python .venv/bin/python CLUEstering==2.14.0`, glibc >= 2.34)
@@ -221,7 +222,7 @@ registered cohort is reproducible from the data (the regenerated
    uncapped, dropout 0, microbatch 8; skipped if `HGCAL_REFERENCE_RUN` names an
    existing reference), the reference's common-CLUE controls, the eta-phi pilot and
    both eta-phi runs, with dependencies. Everything goes under
-   `HGCAL_ETA_PHI_OUT` (default `~/HGCAL/eta-phi-YYYYMMDD`), with logs and
+   `HGCAL_ETA_PHI_OUT` (default `results/eta-phi-YYYYMMDD` in the benchmark, git-ignored), with logs and
    `SUBMISSIONS.tsv`. A new reference, like the historical one, also scores the
    test split; the eta-phi and CLUE routes never open it.
 
@@ -238,7 +239,7 @@ jobs with `HGCAL_ETA_PHI_VARIANTS` and `HGCAL_ETA_PHI_STAGES` (the pilot uses th
 first variant's flags; drop `controls` if the reference already has them):
 
 ```bash
-HGCAL_REFERENCE_RUN=/path/to/reference/full-... HGCAL_ETA_PHI_OUT=$HOME/HGCAL/eta-phi-euclidean \
+HGCAL_REFERENCE_RUN=/path/to/reference/full-... HGCAL_ETA_PHI_OUT=$PWD/results/eta-phi-euclidean \
 HGCAL_ETA_PHI_VARIANTS=euclidean HGCAL_ETA_PHI_STAGES=pilot \
   bash scripts/hpc/queue_eta_phi.sh --submit
 ```

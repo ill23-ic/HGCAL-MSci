@@ -20,16 +20,18 @@ mode="${1:-}"
     exit 2
 }
 
-export HGCAL_PYTHON="${HGCAL_PYTHON:-$(cd ../.. && pwd)/.venv/bin/python}"
-export DATA="${HGCAL_DATA_DIR:-$HOME/HGCAL/CLUEEEE/closeby_layer_clusters}"
-export ETA_OUT="${HGCAL_ETA_PHI_OUT:-$HOME/HGCAL/eta-phi-$(date -u +%Y%m%d)}"
+# Defaults stay inside this checkout, in directories git ignores.
+repository="$(cd ../.. && pwd)"
+export HGCAL_PYTHON="${HGCAL_PYTHON:-$repository/.venv/bin/python}"
+export DATA="${HGCAL_DATA_DIR:-$repository/CLUEEEE/closeby_layer_clusters}"
+export ETA_OUT="${HGCAL_ETA_PHI_OUT:-$PWD/results/eta-phi-$(date -u +%Y%m%d)}"
 export REF="${HGCAL_REFERENCE_RUN:-}"
 export HGCAL_CLUE_SITE="${HGCAL_CLUE_SITE:-}"
 # Shared libraries a natively built CLUEstering links against (Boost atomic).
 export HGCAL_RUNTIME_MODULES="${HGCAL_RUNTIME_MODULES:-Boost/1.82.0-GCC-12.3.0}"
 variants="${HGCAL_ETA_PHI_VARIANTS:-bias no-bias}"
 stages="${HGCAL_ETA_PHI_STAGES:-controls pilot}"
-clue_build_root="$HOME/HGCAL/builds/cluestering-2.14.0"
+clue_build_root="${HGCAL_CLUE_BUILD_ROOT:-$repository/local/builds/cluestering-2.14.0}"
 gpu="select=1:ncpus=4:mem=32gb:ngpus=1:gpu_type=${HGCAL_GPU_TYPE:-L40S}"
 qsub="${HGCAL_QSUB:-/opt/pbs/bin/qsub}"
 

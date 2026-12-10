@@ -1,7 +1,8 @@
 #!/bin/bash
 # Run on your Mac from anywhere. Copies the closeby_layer_clusters data and the
-# PyPI CLUEstering 2.14.0 source archive to CX3 over one SSH login (one password
-# prompt). Verifies every copied file by SHA-256. Submits no jobs.
+# PyPI CLUEstering 2.14.0 source archive into your hgcal_shared checkout on CX3
+# (git-ignored CLUEEEE/ and local/) over one SSH login (one password prompt).
+# Verifies every copied file by SHA-256. Submits no jobs.
 set -euo pipefail
 
 if (( $# != 1 )); then
@@ -11,8 +12,9 @@ fi
 
 destination="$1"
 local_data="${HGCAL_LOCAL_DATA:-$HOME/code/hgcal/CLUEEEE/closeby_layer_clusters}"
-remote_data="HGCAL/CLUEEEE/closeby_layer_clusters"
-remote_clue="HGCAL/builds/cluestering-2.14.0"
+remote_repository="${HGCAL_REMOTE_REPOSITORY:-hgcal_shared}"
+remote_data="$remote_repository/CLUEEEE/closeby_layer_clusters"
+remote_clue="$remote_repository/local/builds/cluestering-2.14.0"
 clue_archive="cluestering-2.14.0.tar.gz"
 
 [[ -d "$local_data" ]] || { echo "Missing local data: $local_data" >&2; exit 1; }
@@ -43,7 +45,8 @@ echo "$clue_sha256  $clue_archive" > "$workdir/CLUE_SHA256SUMS"
     > "$workdir/DATA_SHA256SUMS"
 
 echo "Connecting to $destination (one password prompt)"
-ssh "${ssh_options[@]}" "$destination" "mkdir -p '$remote_data' '$remote_clue'"
+ssh "${ssh_options[@]}" "$destination" \
+    "test -d '$remote_repository/.git' || { echo 'No git checkout at ~/$remote_repository on CX3' >&2; exit 1; }; mkdir -p '$remote_data' '$remote_clue'"
 rsync -a --progress -e "ssh ${ssh_options[*]}" \
     --include='*/' --include='*.jsonl.gz' --exclude='*' \
     "$local_data/" "$destination:$remote_data/"
@@ -54,3 +57,4 @@ ssh "${ssh_options[@]}" "$destination" \
     "cd '$remote_data' && sha256sum --quiet -c DATA_SHA256SUMS && echo 'Data verified: 100 files' && cd ~/'$remote_clue' && sha256sum -c CLUE_SHA256SUMS"
 
 printf '\nUploaded to ~/%s and ~/%s on CX3. No jobs were submitted.\n' "$remote_data" "$remote_clue"
+printf 'These are git-ignored: `git clean -x` in the checkout would delete them.\n'
