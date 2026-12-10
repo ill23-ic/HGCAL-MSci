@@ -20,6 +20,8 @@ export DATA="${HGCAL_DATA_DIR:-$HOME/HGCAL/CLUEEEE/closeby_layer_clusters}"
 export ETA_OUT="${HGCAL_ETA_PHI_OUT:-$HOME/HGCAL/eta-phi-$(date -u +%Y%m%d)}"
 export REF="${HGCAL_REFERENCE_RUN:-}"
 export HGCAL_CLUE_SITE="${HGCAL_CLUE_SITE:-}"
+# Shared libraries a natively built CLUEstering links against (Boost atomic).
+export HGCAL_RUNTIME_MODULES="${HGCAL_RUNTIME_MODULES:-Boost/1.82.0-GCC-12.3.0}"
 clue_build_root="$HOME/HGCAL/builds/cluestering-2.14.0"
 gpu="select=1:ncpus=4:mem=32gb:ngpus=1:gpu_type=${HGCAL_GPU_TYPE:-L40S}"
 qsub="${HGCAL_QSUB:-/opt/pbs/bin/qsub}"
@@ -51,9 +53,23 @@ echo "Data:        $DATA"
 echo "CLUE site:   ${HGCAL_CLUE_SITE:-(none; CLUEstering must be importable)}"
 echo "Reference:   ${REF:-(train a new reference in $ETA_OUT/reference)}"
 echo "Output:      $ETA_OUT"
+echo "Modules:     PyTorch module from setup_cx3.sh + $HGCAL_RUNTIME_MODULES"
+
+# Check inside the same module environment the jobs use, not the login shell's.
+benchmark_python="$HGCAL_PYTHON"
+if type module &>/dev/null; then
+    module purge
+    set +u
+    source scripts/hpc/setup_cx3.sh
+    load_benchmark_environment check
+    for runtime_module in $HGCAL_RUNTIME_MODULES; do module load "$runtime_module"; done
+    set -u
+else
+    echo "WARNING: no module command; checking the bare interpreter only" >&2
+fi
 
 PYTHONPATH="${HGCAL_CLUE_SITE}${HGCAL_CLUE_SITE:+${PYTHONPATH:+:}}${PYTHONPATH:-}" \
-    "$HGCAL_PYTHON" - "$DATA" <<'PY'
+    "$benchmark_python" - "$DATA" <<'PY'
 import json
 import sys
 import tempfile
@@ -115,6 +131,7 @@ cd "${PBS_O_WORKDIR:?}"
 exec > >(tee "$ETA_OUT/${ETA_STAGE:?}-${PBS_JOBID:?}.log") 2>&1
 source scripts/hpc/setup_cx3.sh
 load_benchmark_environment check
+for runtime_module in ${HGCAL_RUNTIME_MODULES:-}; do module load "$runtime_module"; done
 if [[ -n "${HGCAL_CLUE_SITE:-}" ]]; then export PYTHONPATH="$HGCAL_CLUE_SITE${PYTHONPATH:+:$PYTHONPATH}"; fi
 export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
@@ -142,7 +159,7 @@ case "$ETA_STAGE" in
 esac
 PBS
 
-variables=HGCAL_PYTHON,HGCAL_CLUE_SITE,DATA,ETA_OUT,REF,ETA_STAGE
+variables=HGCAL_PYTHON,HGCAL_CLUE_SITE,HGCAL_RUNTIME_MODULES,DATA,ETA_OUT,REF,ETA_STAGE
 submit() {
     local stage="$1" wall="$2"
     shift 2

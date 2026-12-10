@@ -214,8 +214,10 @@ registered cohort is reproducible from the data (the regenerated
    or a source build from the benchmark root:
    `qsub -v HGCAL_BUILD_PYTHON=python3 scripts/hpc/build_cluestering_cpu.pbs`.
 3. From the benchmark root: `bash scripts/hpc/queue_eta_phi.sh --check`, then
-   `--submit`. The check verifies the runtime, CLUE and the regenerated manifest
-   before anything is queued. Submission queues a new reference pair (100 epochs,
+   `--submit`. The check loads the same modules as the jobs (the PyTorch module
+   plus `HGCAL_RUNTIME_MODULES`, default the Boost that native CLUE links against)
+   and verifies the runtime, CLUE and the regenerated manifest before anything is
+   queued. Submission queues a new reference pair (100 epochs,
    uncapped, dropout 0, microbatch 8; skipped if `HGCAL_REFERENCE_RUN` names an
    existing reference), the reference's common-CLUE controls, the eta-phi pilot and
    both eta-phi runs, with dependencies. Everything goes under
