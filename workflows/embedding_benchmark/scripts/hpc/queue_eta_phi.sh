@@ -3,8 +3,13 @@
 #   reference  benchmark Transformer/EdgeConv pair on the registered cohort
 #              (skipped when HGCAL_REFERENCE_RUN names an existing run)
 #   controls   saved reference weights through the common CLUE readout
-#   pilot      one eta-phi update on the largest training events
-#   bias / no-bias  the two 100-epoch eta-phi runs
+#   pilot      one update of the first variant on the largest training events
+#   variants   100-epoch runs, one per name in HGCAL_ETA_PHI_VARIANTS:
+#                bias       eta/phi inputs + eta/phi pairwise bias
+#                no-bias    eta/phi inputs, no bias
+#                euclidean  benchmark inputs + bias from the 3D distance between LCs
+# HGCAL_ETA_PHI_STAGES (default "controls pilot") chooses the extra jobs; drop
+# controls when a finished pure-and-controls run already exists for the reference.
 # Usage, from the benchmark root:  bash scripts/hpc/queue_eta_phi.sh --check | --submit
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
@@ -22,11 +27,23 @@ export REF="${HGCAL_REFERENCE_RUN:-}"
 export HGCAL_CLUE_SITE="${HGCAL_CLUE_SITE:-}"
 # Shared libraries a natively built CLUEstering links against (Boost atomic).
 export HGCAL_RUNTIME_MODULES="${HGCAL_RUNTIME_MODULES:-Boost/1.82.0-GCC-12.3.0}"
+variants="${HGCAL_ETA_PHI_VARIANTS:-bias no-bias}"
+stages="${HGCAL_ETA_PHI_STAGES:-controls pilot}"
 clue_build_root="$HOME/HGCAL/builds/cluestering-2.14.0"
 gpu="select=1:ncpus=4:mem=32gb:ngpus=1:gpu_type=${HGCAL_GPU_TYPE:-L40S}"
 qsub="${HGCAL_QSUB:-/opt/pbs/bin/qsub}"
 
 fail() { echo "FAILED: $*" >&2; exit 1; }
+
+for variant in $variants; do
+    [[ "$variant" =~ ^(bias|no-bias|euclidean)$ ]] || fail "Unknown variant $variant"
+done
+for stage in $stages; do
+    [[ "$stage" =~ ^(controls|pilot)$ ]] || fail "Unknown stage $stage"
+done
+[[ -n "$variants$stages" ]] || fail "Nothing to run"
+read -r first_variant _ <<< "$variants"
+export ETA_PILOT_VARIANT="${first_variant:-bias}"
 
 [[ -x "$HGCAL_PYTHON" ]] || fail "No interpreter at $HGCAL_PYTHON; run uv sync --frozen at the repository root or set HGCAL_PYTHON"
 [[ "$ETA_OUT" == /* && "$ETA_OUT" != *,* ]] || fail "HGCAL_ETA_PHI_OUT must be an absolute path without commas"
@@ -53,6 +70,7 @@ echo "Data:        $DATA"
 echo "CLUE site:   ${HGCAL_CLUE_SITE:-(none; CLUEstering must be importable)}"
 echo "Reference:   ${REF:-(train a new reference in $ETA_OUT/reference)}"
 echo "Output:      $ETA_OUT"
+echo "Jobs:        $([[ -z "$REF" ]] && printf "reference ")$stages | variants: $variants"
 echo "Modules:     PyTorch module from setup_cx3.sh + $HGCAL_RUNTIME_MODULES"
 
 # Check inside the same module environment the jobs use, not the login shell's.
@@ -149,17 +167,30 @@ if [[ "$ETA_STAGE" == reference ]]; then
         --mode full --output-root "$ETA_OUT/reference" --lc-cap 0 --epochs 100 --dropout 0 \
         --batch-size 8 --microbatch-size 8
 fi
+variant_flags() {
+    case "$1" in
+        bias) variant=(--inputs eta-phi --bias eta-phi) ;;
+        no-bias) variant=(--inputs eta-phi --bias none) ;;
+        euclidean) variant=(--inputs benchmark --bias euclidean) ;;
+        *) echo "Unknown variant $1" >&2; exit 2 ;;
+    esac
+}
+
 common=(--source-run "$(reference_run)" --data-dir "$DATA" --device cuda)
 case "$ETA_STAGE" in
     controls) exec "$benchmark_python" -u run.py pure-clue "${common[@]}" --common-controls --output "$ETA_OUT/pure-and-controls" ;;
-    pilot) exec "$benchmark_python" -u run.py eta-phi-clue "${common[@]}" --pilot-only --output "$ETA_OUT/pilot" ;;
-    bias) exec "$benchmark_python" -u run.py eta-phi-clue "${common[@]}" --output "$ETA_OUT/bias" ;;
-    no-bias) exec "$benchmark_python" -u run.py eta-phi-clue "${common[@]}" --no-geometry-bias --output "$ETA_OUT/no-bias" ;;
-    *) echo "Unknown stage $ETA_STAGE" >&2; exit 2 ;;
+    pilot)
+        variant_flags "$ETA_PILOT_VARIANT"
+        exec "$benchmark_python" -u run.py eta-phi-clue "${common[@]}" "${variant[@]}" --pilot-only --output "$ETA_OUT/pilot"
+        ;;
+    *)
+        variant_flags "$ETA_STAGE"
+        exec "$benchmark_python" -u run.py eta-phi-clue "${common[@]}" "${variant[@]}" --output "$ETA_OUT/$ETA_STAGE"
+        ;;
 esac
 PBS
 
-variables=HGCAL_PYTHON,HGCAL_CLUE_SITE,HGCAL_RUNTIME_MODULES,DATA,ETA_OUT,REF,ETA_STAGE
+variables=HGCAL_PYTHON,HGCAL_CLUE_SITE,HGCAL_RUNTIME_MODULES,DATA,ETA_OUT,REF,ETA_STAGE,ETA_PILOT_VARIANT
 submit() {
     local stage="$1" wall="$2"
     shift 2
@@ -176,10 +207,16 @@ if [[ -z "$REF" ]]; then
     echo "Reference pair: $reference"
     after=(-W "depend=afterok:$reference")
 fi
-echo "Reference CLUE controls: $(submit controls 08:00:00 ${after[@]+"${after[@]}"})"
-pilot=$(submit pilot 00:30:00 ${after[@]+"${after[@]}"})
-echo "Eta-phi pilot: $pilot"
-echo "Eta-phi with bias: $(submit bias 12:00:00 -W "depend=afterok:$pilot")"
-echo "Eta-phi without bias: $(submit no-bias 12:00:00 -W "depend=afterok:$pilot")"
+if [[ " $stages " == *" controls "* ]]; then
+    echo "Reference CLUE controls: $(submit controls 08:00:00 ${after[@]+"${after[@]}"})"
+fi
+if [[ " $stages " == *" pilot "* ]]; then
+    pilot=$(submit pilot 00:30:00 ${after[@]+"${after[@]}"})
+    echo "Pilot ($ETA_PILOT_VARIANT): $pilot"
+    after=(-W "depend=afterok:$pilot")
+fi
+for variant in $variants; do
+    echo "Variant $variant: $(submit "$variant" 12:00:00 ${after[@]+"${after[@]}"})"
+done
 echo "Receipts and logs: $ETA_OUT. No automatic retries."
 "${HGCAL_QSTAT:-/opt/pbs/bin/qstat}" -u "$USER"

@@ -225,9 +225,27 @@ registered cohort is reproducible from the data (the regenerated
    `SUBMISSIONS.tsv`. A new reference, like the historical one, also scores the
    test split; the eta-phi and CLUE routes never open it.
 
+Variants (`--inputs`, `--bias`) reuse the same reference and training settings:
+
+| Variant | `--inputs` | `--bias` | Pairwise attention bias |
+|---|---|---|---|
+| `bias` (default) | `eta-phi` | `eta-phi` | MLP of Δx, Δy, Δz, Δη, Δsin φ, Δcos φ |
+| `no-bias` | `eta-phi` | `none` | none (`--no-geometry-bias` is an alias) |
+| `euclidean` | `benchmark` | `euclidean` | MLP of the 3D distance between LCs (x/300 units) |
+
+To add variants against an existing reference without retraining it, choose the
+jobs with `HGCAL_ETA_PHI_VARIANTS` and `HGCAL_ETA_PHI_STAGES` (the pilot uses the
+first variant's flags; drop `controls` if the reference already has them):
+
+```bash
+HGCAL_REFERENCE_RUN=/path/to/reference/full-... HGCAL_ETA_PHI_OUT=$HOME/HGCAL/eta-phi-euclidean \
+HGCAL_ETA_PHI_VARIANTS=euclidean HGCAL_ETA_PHI_STAGES=pilot \
+  bash scripts/hpc/queue_eta_phi.sh --submit
+```
+
 Run the default and `--no-geometry-bias` variants, then pull both back and
 analyse them with `notebooks/eta_phi_hpc_results.ipynb` (set `HGCAL_ETA_PHI_OUT`
-to the queue folder, or individual paths via `HGCAL_ETA_PHI_RUN`, `HGCAL_ETA_PHI_NO_BIAS_RUN`, `HGCAL_REFERENCE_RUN` and,
+to the queue folder, or individual paths via `HGCAL_ETA_PHI_RUN`, `HGCAL_ETA_PHI_NO_BIAS_RUN`, `HGCAL_EUCLIDEAN_RUN`, `HGCAL_REFERENCE_RUN` and,
 for the reference Transformer's CLUE readout, a `pure-clue --common-controls`
 run in `HGCAL_PURE_RUN`).
 

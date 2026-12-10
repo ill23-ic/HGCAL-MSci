@@ -6,7 +6,7 @@ import json
 import os
 import tempfile
 import unittest
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,7 +15,11 @@ import clue_comparison_runs as fm
 import numpy as np
 import torch
 from data import scan_dataset
-from eta_phi_transformer import EtaPhiTransformer, eta_phi_features
+from eta_phi_transformer import (
+    EtaPhiTransformer,
+    EuclideanGeometryBias,
+    eta_phi_features,
+)
 from evaluate import EvalConfig
 from io_utils import sha256, write_json
 from max_geo_adapter import (
@@ -164,6 +168,8 @@ class FourModelTests(unittest.TestCase):
         controls=False,
         pilot=False,
         eval_outputs=False,
+        eta_phi_inputs="eta-phi",
+        eta_phi_bias="eta-phi",
     ):
         with (
             tempfile.TemporaryDirectory() as temp,
@@ -220,6 +226,8 @@ class FourModelTests(unittest.TestCase):
                 pilot_only=pilot,
                 eval_outputs=eval_outputs,
                 out_dim=4,
+                inputs=eta_phi_inputs,
+                bias=eta_phi_bias,
             )
             with (
                 patch.object(
@@ -356,10 +364,15 @@ class FourModelTests(unittest.TestCase):
                 state = torch.load(
                     args.output / "eta_phi_transformer/best.pt", weights_only=True
                 )
-                model = EtaPhiTransformer(ModelConfig(**run["model_spec"]))
+                spec = dict(run["model_spec"])
+                inputs, bias = spec.pop("inputs"), spec.pop("bias")
+                model = EtaPhiTransformer(ModelConfig(**spec), inputs, bias)
                 model.load_state_dict(state["model"])
-                self.assertTrue(run["model_spec"]["geometry_bias"])
-                self.assertEqual(len(run["features"]), 7)
+                self.assertEqual(bias, eta_phi_bias)
+                self.assertEqual(spec["geometry_bias"], bias != "none")
+                self.assertEqual(
+                    len(run["features"]), 4 if inputs == "benchmark" else 7
+                )
                 self.assertGreater(state["steps"], 0)
             else:
                 self.assertIsNone(export["metrics"]["cosine_roc_auc"])
@@ -378,6 +391,46 @@ class FourModelTests(unittest.TestCase):
 
     def test_eta_phi_actual_training_reload_full_export(self):
         self.execute("eta_phi")
+
+    def test_euclidean_bias_on_benchmark_inputs_trains_and_reloads(self):
+        self.execute("eta_phi", eta_phi_inputs="benchmark", eta_phi_bias="euclidean")
+
+    def test_euclidean_bias_depends_only_on_pairwise_distance(self):
+        config = ModelConfig(
+            "transformer", width=16, layers=1, heads=4, geometry_bias=True
+        )
+        model = EtaPhiTransformer(config, "benchmark", "euclidean")
+        geometry = model.geometry
+        assert isinstance(geometry, EuclideanGeometryBias)
+        torch.nn.init.normal_(geometry.mlp[-1].weight)
+        points = torch.randn(1, 6, 3)
+        rotation = torch.linalg.qr(torch.randn(3, 3))[0]
+        moved = points @ rotation.T + torch.tensor([0.3, -0.2, 0.5])
+        torch.testing.assert_close(
+            geometry(points), geometry(moved), atol=1e-5, rtol=1e-5
+        )
+        self.assertEqual(geometry(points).shape, (1, 4, 6, 6))
+        with self.assertRaises(ValueError):
+            EtaPhiTransformer(
+                replace(config, geometry_bias=False), "benchmark", "euclidean"
+            )
+
+    def test_default_eta_phi_model_is_unchanged_by_bias_options(self):
+        config = ModelConfig(
+            "transformer", width=16, layers=2, heads=4, geometry_bias=True
+        )
+        torch.manual_seed(0)
+        default = EtaPhiTransformer(config)
+        torch.manual_seed(0)
+        explicit = EtaPhiTransformer(config, "eta-phi", "eta-phi")
+        for (name, a), (_, b) in zip(
+            default.state_dict().items(), explicit.state_dict().items()
+        ):
+            torch.testing.assert_close(a, b, msg=name)
+        self.assertEqual(default.bias, "eta-phi")
+        self.assertEqual(
+            EtaPhiTransformer(replace(config, geometry_bias=False)).bias, "none"
+        )
 
     def test_eta_phi_features_recover_eta_and_phi(self):
         xyz = torch.tensor([[100.0, 0.0, 400.0], [0.0, -50.0, -350.0]])

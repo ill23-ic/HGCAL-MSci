@@ -14,7 +14,7 @@ import metrics as frozen_metrics
 import numpy as np
 import torch
 from data import batch_indices, collate, epoch_order, stable_seed
-from eta_phi_transformer import INPUT_FEATURES, EtaPhiTransformer
+from eta_phi_transformer import BIAS_KINDS, INPUT_SETS, EtaPhiTransformer
 from evaluate import (
     EvalConfig,
     infer_events,
@@ -513,6 +513,7 @@ def run(args):
                     "warmup": recipe["optim"]["warmup_fraction"],
                 }
             )
+        input_names = None
         if args.command == "spatial":
             spatial = SpatialConfig(
                 out_dim=getattr(args, "out_dim", SpatialConfig.out_dim),
@@ -529,12 +530,17 @@ def run(args):
                 dropout=spatial.dropout,
             )
         elif args.command == "eta_phi":
+            inputs = getattr(args, "inputs", "eta-phi")
+            bias = getattr(args, "bias", None) or (
+                "eta-phi" if getattr(args, "geometry_bias", True) else "none"
+            )
             mc = replace(
                 ModelConfig(**config["models"]["transformer"]),
-                geometry_bias=getattr(args, "geometry_bias", True),
+                geometry_bias=bias != "none",
             )
-            model = EtaPhiTransformer(mc).to(device)
-            model_spec = asdict(mc)
+            model = EtaPhiTransformer(mc, inputs, bias).to(device)
+            model_spec = {**asdict(mc), "inputs": inputs, "bias": bias}
+            input_names = list(INPUT_SETS[inputs])
             mc = replace(mc, kind="eta_phi_transformer")
         else:
             model = MaxEncoder(args.caloembed, args.variant, spec).to(device)
@@ -554,8 +560,8 @@ def run(args):
             model_spec=model_spec,
             train=asdict(tc),
             loss=loss_spec or config["loss"],
-            features=list(INPUT_FEATURES)
-            if args.command == "eta_phi"
+            features=input_names
+            if input_names is not None
             else "benchmark four features"
             if args.variant == "matched"
             else recipe["data"]["features"],
@@ -830,7 +836,19 @@ def main(command=None):
         "--no-geometry-bias",
         dest="geometry_bias",
         action="store_false",
-        help="Eta-phi Transformer only: eta/phi inputs without the pairwise attention bias",
+        help="Eta-phi Transformer only: same as --bias none",
+    )
+    parser.add_argument(
+        "--inputs",
+        choices=tuple(INPUT_SETS),
+        default="eta-phi",
+        help="Eta-phi Transformer only: per-LC inputs (benchmark = x, y, z, log1p(E))",
+    )
+    parser.add_argument(
+        "--bias",
+        choices=BIAS_KINDS,
+        default=None,
+        help="Eta-phi Transformer only: pairwise attention bias (default eta-phi)",
     )
     parser.add_argument(
         "--no-eval-outputs",
@@ -847,6 +865,8 @@ def main(command=None):
         parser.error("--caloembed is required for Max")
     if args.command in ("spatial", "eta_phi") and args.variant != "matched":
         parser.error("--variant applies to Max only")
+    if not args.geometry_bias and args.bias not in (None, "none"):
+        parser.error("--no-geometry-bias conflicts with --bias " + args.bias)
     if args.out_dim < 1:
         parser.error("out-dim must be positive")
     run(args)
